@@ -558,7 +558,7 @@ function renderBazi(stage, b) {
           <div><strong>命宮：</strong>${esc(b.auxiliary.mingGong)}</div>
           <div><strong>身宮：</strong>${esc(b.auxiliary.shenGong)}</div>
           <div><strong>真太陽時修正：</strong><span class="tabular">${esc(b.correction?.solarTime ? `${b.correction.solarTime.hour}:${String(b.correction.solarTime.minute).padStart(2, '0')}` : '依設定')}</span></div>
-          <div><strong>sxtwl 獨立天文驗證：</strong><span class="badge ${b.crosscheck.status === 'match' ? 'badge-jade' : 'badge-ochre'}">${esc(b.crosscheck.status)}</span></div>
+          <div><strong>sxtwl 獨立天文驗證：</strong><span class="badge ${b.crosscheck.status === 'match' ? 'badge-jade' : 'badge-ochre'}">${esc(b.crosscheck.status === 'match' ? '天文四柱一致' : b.crosscheck.status === 'review' ? '跨引擎邊界待覆核' : '單源模式（未裝 sxtwl）')}</span></div>
         </div>
       </div>
       <div class="caveat-box">${esc(b.confidencePolicy)}</div>
