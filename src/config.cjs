@@ -102,6 +102,10 @@ function runPythonScript(scriptName, args, pythonBin) {
 
 function getPackageVersion(pkgName) {
   try {
+    const directPkg = path.join(ROOT, 'node_modules', ...pkgName.split('/'), 'package.json');
+    if (fs.existsSync(directPkg)) {
+      return JSON.parse(fs.readFileSync(directPkg, 'utf8')).version;
+    }
     const pkgPath = require.resolve(`${pkgName}/package.json`, { paths: [ROOT] });
     return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version;
   } catch {
