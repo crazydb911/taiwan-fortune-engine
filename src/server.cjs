@@ -1,9 +1,11 @@
 'use strict';
 /**
- * Zero-dependency Local-Only HTTP Web Server for Taiwan Fortune Engine (v2.0.0)
+ * Zero-dependency Local-Only HTTP Web Server for Taiwan Fortune Engine (v2.1.0)
  * - Binds strictly to 127.0.0.1 by default (opt-in --host for LAN access)
  * - Stateless by default: birth data submitted via Web UI is computed in memory and NOT persisted to disk
- * - Zero external CDN dependencies required for core calculations
+ * - Supports hybrid interactive fortune chat:
+ *   1) Zero-config deterministic offline vernacular interpreter
+ *   2) User-configured OpenAI-compatible LLM endpoint (local oMLX / CLIProxyAPI / Ollama / cloud) with SSE streaming
  */
 const http = require('node:http');
 const fs = require('node:fs');
@@ -13,6 +15,7 @@ const { rangeReport, compareSolarTerms, SUPPORTED_EVENTS, EVENT_META } = require
 const { getDayHours } = require('./hours.cjs');
 const { calculateBazi, TAIWAN_CITIES } = require('./bazi.cjs');
 const { natalChart, TIME_INDEX_LABELS } = require('./ziwei.cjs');
+const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -34,7 +37,7 @@ function sendJson(res, statusCode, payload) {
   res.end(body);
 }
 
-function readJsonBody(req, maxBytes = 65536) {
+function readJsonBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -80,6 +83,164 @@ function serveStatic(res, urlPath) {
   res.end(data);
 }
 
+function hourToZiweiTimeIndex(timeStr) {
+  const m = /^(\d{2}):(\d{2})/.exec(String(timeStr || '12:00'));
+  const h = m ? Number(m[1]) : 12;
+  if (h === 0) return 0; // 早子時
+  if (h >= 23) return 12; // 晚子時
+  return Math.floor((h + 1) / 2);
+}
+
+function normalizeLlmUrl(rawUrl) {
+  const url = String(rawUrl || process.env.TAIWAN_FORTUNE_LLM_URL || '').trim().replace(/\/+$/, '');
+  if (!url) return '';
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('無效的 AI 端點網址，請輸入完整 http:// 或 https:// URL');
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error('AI 端點僅支援 http:// 或 https:// 協定');
+  }
+  return url;
+}
+
+async function handleListModels(req, res) {
+  const body = await readJsonBody(req);
+  const baseUrl = normalizeLlmUrl(body.baseUrl);
+  if (!baseUrl) throw new Error('請先填寫 OpenAI 相容端點網址（例如 http://127.0.0.1:11434/v1）');
+  const apiKey = String(body.apiKey || process.env.TAIWAN_FORTUNE_LLM_KEY || '').trim();
+  const headers = { Accept: 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(`${baseUrl}/models`, { method: 'GET', headers, signal: controller.signal });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      throw new Error(`端點回應 HTTP ${resp.status}：${txt.slice(0, 160)}`);
+    }
+    const json = await resp.json();
+    const list = Array.isArray(json.data)
+      ? json.data.map((m) => m.id).filter(Boolean)
+      : Array.isArray(json.models)
+        ? json.models.map((m) => m.id || m.name).filter(Boolean)
+        : [];
+    sendJson(res, 200, { ok: true, baseUrl, models: list });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleChat(req, res) {
+  const body = await readJsonBody(req);
+  const mode = body.mode === 'llm' ? 'llm' : 'offline';
+  const context = body.context || {};
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const lastUserMsg =
+    [...messages].reverse().find((m) => m && m.role === 'user')?.content || String(body.question || '');
+
+  if (mode === 'offline') {
+    const out = interpretOffline({
+      question: lastUserMsg,
+      bazi: context.bazi || null,
+      ziwei: context.ziwei || null,
+      almanac: context.almanac || null,
+    });
+    sendJson(res, 200, { ok: true, ...out });
+    return;
+  }
+
+  // LLM mode (OpenAI-compatible chat/completions with SSE streaming)
+  const llm = body.llm || {};
+  const baseUrl = normalizeLlmUrl(llm.baseUrl);
+  const model = String(llm.model || process.env.TAIWAN_FORTUNE_LLM_MODEL || '').trim();
+  const apiKey = String(llm.apiKey || process.env.TAIWAN_FORTUNE_LLM_KEY || '').trim();
+  if (!baseUrl) throw new Error('尚未設定 AI 端點網址，請先在「AI 模型設定」填入或切回離線白話引擎');
+  if (!model) throw new Error('尚未選擇模型名稱，請先偵測模型或手動填入模型 ID');
+
+  const systemPrompt = buildLlmSystemPrompt(context);
+  const trimmedHistory = messages
+    .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+    .slice(-16)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+
+  const wantStream = body.stream !== false;
+  const payload = {
+    model,
+    messages: [{ role: 'system', content: systemPrompt }, ...trimmedHistory],
+    temperature: Number.isFinite(Number(llm.temperature)) ? Number(llm.temperature) : 0.7,
+    stream: wantStream,
+  };
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const upstream = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  if (!upstream.ok) {
+    const errText = await upstream.text().catch(() => '');
+    throw new Error(`AI 模型端點回應 HTTP ${upstream.status}：${errText.slice(0, 220)}`);
+  }
+
+  if (!wantStream || !upstream.body) {
+    const data = await upstream.json();
+    const reply = data.choices?.[0]?.message?.content || '';
+    sendJson(res, 200, { ok: true, mode: 'llm', model, reply });
+    return;
+  }
+
+  // Stream SSE chunks cleanly back to browser
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+  });
+
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        const dataPart = trimmed.slice(5).trim();
+        if (dataPart === '[DONE]') {
+          res.write('data: {"done":true}\n\n');
+          continue;
+        }
+        try {
+          const parsed = JSON.parse(dataPart);
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (typeof delta === 'string' && delta.length > 0) {
+            res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+          }
+        } catch {
+          // ignore keepalive / non-JSON comment frames
+        }
+      }
+    }
+    res.write('data: {"done":true}\n\n');
+  } catch (err) {
+    res.write(`data: ${JSON.stringify({ error: String(err.message || err) })}\n\n`);
+  } finally {
+    res.end();
+  }
+}
+
 function createAppServer() {
   return http.createServer(async (req, res) => {
     try {
@@ -91,7 +252,7 @@ function createAppServer() {
         sendJson(res, 200, {
           ok: true,
           name: 'taiwan-fortune-engine',
-          version: '2.0.0',
+          version: '2.1.0',
           platform: caps.platform,
           nodeVersion: caps.nodeVersion,
           engines: {
@@ -107,6 +268,8 @@ function createAppServer() {
               : caps.cnlunar.available
                 ? 'dual-almanac-no-sxtwl'
                 : 'single-engine-fallback',
+          llmEnvConfigured: Boolean(process.env.TAIWAN_FORTUNE_LLM_URL),
+          llmEnvModel: process.env.TAIWAN_FORTUNE_LLM_MODEL || null,
           events: EVENT_META,
           cities: TAIWAN_CITIES,
           timeIndexLabels: TIME_INDEX_LABELS,
@@ -117,6 +280,57 @@ function createAppServer() {
       if (req.method === 'GET' && pathname === '/api/references') {
         const catalog = JSON.parse(fs.readFileSync(path.join(DOCS_DIR, 'reference-catalog.json'), 'utf8'));
         sendJson(res, 200, { ok: true, catalog });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/profile/sync') {
+        const body = await readJsonBody(req);
+        const cityKey = body.city ? String(body.city).toLowerCase() : null;
+        const longitude =
+          body.longitude !== undefined && body.longitude !== ''
+            ? Number(body.longitude)
+            : cityKey && TAIWAN_CITIES[cityKey]
+              ? TAIWAN_CITIES[cityKey].longitude
+              : 121.5654;
+        const gender = body.gender === 'male' ? 'male' : 'female';
+        const targetYear = Number(body.targetYear || new Date().getFullYear());
+        const targetDate = body.targetDate || `${targetYear}-06-15`;
+        const timeIndex =
+          body.timeIndex !== undefined && body.timeIndex !== ''
+            ? Number(body.timeIndex)
+            : hourToZiweiTimeIndex(body.time || '12:00');
+
+        const bazi = await calculateBazi({
+          date: body.date,
+          time: body.time || '12:00',
+          timeZone: body.timeZone || 'Asia/Taipei',
+          longitude,
+          solarTime: body.solarTime || 'true',
+          dayBoundary: body.dayBoundary || 'midnight',
+          gender,
+          certainty: body.certainty || 'exact',
+          uncertaintyMinutes: Number(body.uncertaintyMinutes || 0),
+          targetYear,
+        });
+
+        const ziwei = natalChart({
+          date: body.date,
+          timeIndex,
+          gender,
+          targetDate,
+        });
+
+        sendJson(res, 200, { ok: true, bazi, ziwei, resolvedTimeIndex: timeIndex });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/chat/models') {
+        await handleListModels(req, res);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/chat') {
+        await handleChat(req, res);
         return;
       }
 
@@ -197,7 +411,9 @@ function createAppServer() {
 
       sendJson(res, 405, { ok: false, error: 'Method not allowed' });
     } catch (err) {
-      sendJson(res, 400, { ok: false, error: String(err.message || err) });
+      if (!res.headersSent) {
+        sendJson(res, 400, { ok: false, error: String(err.message || err) });
+      }
     }
   });
 }
@@ -210,11 +426,11 @@ function startServer({ host = '127.0.0.1', port = 3888 } = {}) {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`;
-      console.log(`Taiwan Fortune Engine Web UI running at ${url} (bind: ${host})`);
-      console.log('Privacy mode: stateless in-memory calculation (no cloud uploads, no automatic disk writes).');
+      console.log(`Taiwan Fortune Engine Web UI v2.1.0 running at ${url} (bind: ${host})`);
+      console.log('Privacy mode: stateless in-memory calculation (no cloud uploads unless AI endpoint is explicitly configured).');
       resolve({ server, host, port: actualPort, url });
     });
   });
 }
 
-module.exports = { createAppServer, startServer };
+module.exports = { createAppServer, startServer, hourToZiweiTimeIndex };

@@ -1,6 +1,6 @@
 {
   "name": "taiwan-fortune-engine",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "台灣傳統命理與民俗擇日多引擎系統（八字真太陽時、紫微斗數十二宮、雙源黃曆擇日與十二時辰吉凶）",
   "license": "MIT",
   "bin": {

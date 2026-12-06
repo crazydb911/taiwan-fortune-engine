@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>台灣命理與民俗擇日多引擎系統 · Archival Almanac</title>
+  <title>台灣命理與民俗擇日多引擎系統 · 互動解盤版</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -13,15 +13,16 @@
         <div class="seal-emblem" aria-hidden="true">臺曆<br />通書</div>
         <div>
           <h1 class="brand-title">台灣命理與民俗擇日多引擎系統</h1>
-          <p class="brand-sub">Taiwan Fortune &amp; Almanac Multi-Engine · v2.0</p>
+          <p class="brand-sub">Taiwan Fortune &amp; Almanac Multi-Engine · v2.1 互動解盤版</p>
         </div>
       </div>
 
       <nav class="nav-tabs" role="tablist" aria-label="主工作區">
-        <button class="nav-tab active" data-tab="almanac" role="tab" aria-selected="true">擇日日曆與多源比對</button>
-        <button class="nav-tab" data-tab="bazi" role="tab" aria-selected="false">八字真太陽時排盤</button>
-        <button class="nav-tab" data-tab="ziwei" role="tab" aria-selected="false">紫微斗數十二宮</button>
-        <button class="nav-tab" data-tab="hours-refs" role="tab" aria-selected="false">十二時辰與學術文獻</button>
+        <button class="nav-tab active" data-tab="consult" role="tab" aria-selected="true">互動解盤室</button>
+        <button class="nav-tab" data-tab="almanac" role="tab" aria-selected="false">擇日日曆與比對</button>
+        <button class="nav-tab" data-tab="bazi" role="tab" aria-selected="false">八字真太陽時</button>
+        <button class="nav-tab" data-tab="ziwei" role="tab" aria-selected="false">紫微十二宮</button>
+        <button class="nav-tab" data-tab="hours-refs" role="tab" aria-selected="false">十二時辰與文獻</button>
       </nav>
 
       <div class="status-pill" id="engineStatusPill" title="目前本機啟用的運算引擎狀態">
@@ -32,8 +33,134 @@
   </header>
 
   <main class="container">
+    <!-- ==================== 0. 互動解盤室（AI + 離線白話顧問） ==================== -->
+    <section class="workspace active" id="tab-consult">
+      <div class="split-layout">
+        <aside class="panel-card sticky-panel">
+          <div class="section-header">
+            <h2 class="section-title">我的生辰命盤檔案</h2>
+            <span class="section-meta">八字＋紫微連動</span>
+          </div>
+
+          <form id="profileSyncForm">
+            <div class="field-row">
+              <div class="field">
+                <label for="profDate">出生國曆日期</label>
+                <input type="date" id="profDate" value="2000-08-16" required />
+              </div>
+              <div class="field">
+                <label for="profTime">出生時間</label>
+                <input type="time" id="profTime" value="04:30" required />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="profCity">出生縣市</label>
+                <select id="profCity"></select>
+              </div>
+              <div class="field">
+                <label for="profGender">性別</label>
+                <select id="profGender">
+                  <option value="female">女命</option>
+                  <option value="male">男命</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="profCertainty">出生時間確信度</label>
+              <select id="profCertainty">
+                <option value="exact">出生證明精確時刻</option>
+                <option value="approximate">大約時間（自動比對 ±60 分相鄰時辰）</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="profYearSlider">流年時光機：<strong id="profYearLabel" class="tabular" style="color:var(--vermilion-dark);">2026 年</strong></label>
+              <div class="slider-row">
+                <span class="tabular" style="font-size:11px;color:var(--ink-muted);">2020</span>
+                <input type="range" id="profYearSlider" min="2020" max="2035" value="2026" />
+                <span class="tabular" style="font-size:11px;color:var(--ink-muted);">2035</span>
+              </div>
+            </div>
+
+            <button type="submit" class="btn-primary" id="profSyncBtn">一鍵同步排盤（八字＋紫微）</button>
+          </form>
+
+          <div class="profile-summary-box" id="profileSummaryBox">
+            <div style="color:var(--ink-secondary);">正在初始化命盤摘要…</div>
+          </div>
+
+          <div style="display:flex;gap:6px;margin-top:10px;">
+            <button type="button" class="btn-secondary" id="applyToAlmanacBtn" style="flex:1;">帶入年日支至擇日避沖</button>
+            <button type="button" class="btn-secondary" id="jumpZiweiBtn">檢視命盤圖</button>
+          </div>
+        </aside>
+
+        <div class="chat-shell">
+          <div class="chat-topbar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <strong class="serif" style="font-size:16px;">互動式命理顧問</strong>
+              <div class="mode-switch" role="group" aria-label="解盤模式切換">
+                <button type="button" class="mode-btn active" data-chat-mode="offline">離線白話引擎</button>
+                <button type="button" class="mode-btn" data-chat-mode="llm">AI 深度對話</button>
+              </div>
+              <span class="badge badge-jade" id="chatModeBadge">零設定離線</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-secondary" id="toggleLlmSettingsBtn">AI 模型設定</button>
+              <button type="button" class="btn-secondary" id="exportChatBtn">匯出對話</button>
+              <button type="button" class="btn-secondary" id="resetChatBtn">重新對話</button>
+            </div>
+          </div>
+
+          <div class="llm-drawer" id="llmSettingsDrawer">
+            <div class="field-row">
+              <div class="field" style="margin-bottom:8px;">
+                <label for="llmBaseUrl">OpenAI 相容端點（本機 oMLX / CLIProxyAPI / Ollama / 雲端）</label>
+                <input type="text" id="llmBaseUrl" placeholder="例如 http://127.0.0.1:11434/v1 或 http://你的主機:18083/v1" />
+              </div>
+              <div class="field" style="margin-bottom:8px;">
+                <label for="llmApiKey">API Key（本機免驗證模型可留空，僅存於此瀏覽器）</label>
+                <input type="text" id="llmApiKey" placeholder="選填（sk-...）" />
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+              <div class="field" style="flex:1;margin-bottom:0;min-width:200px;">
+                <label for="llmModelInput">模型 ID</label>
+                <input type="text" id="llmModelInput" list="llmModelsDatalist" placeholder="點右側「偵測模型」自動抓取，或手動輸入" />
+                <datalist id="llmModelsDatalist"></datalist>
+              </div>
+              <button type="button" class="btn-secondary" id="detectModelsBtn">偵測可用模型</button>
+              <button type="button" class="btn-secondary active" id="saveLlmSettingsBtn">套用並切換至 AI 模式</button>
+            </div>
+            <div id="llmSettingsMsg" style="margin-top:8px;font-size:12px;color:var(--ink-secondary);"></div>
+          </div>
+
+          <div class="quick-prompts" id="quickPrompts">
+            <button type="button" class="quick-chip" data-q="請給我整體命格總覽與核心性格優勢">整體命格總覽</button>
+            <button type="button" class="quick-chip" data-q="請解析我的感情互動模式與夫妻宮重點">感情與夫妻宮</button>
+            <button type="button" class="quick-chip" data-q="請分析我的事業發展方向與官祿宮特質">事業與官祿宮</button>
+            <button type="button" class="quick-chip" data-q="請看我的財運特質、理財風格與田宅庫位">財運與理財</button>
+            <button type="button" class="quick-chip" data-q="請解讀我目前的大運與選定流年運勢重點">今年流年與大運</button>
+            <button type="button" class="quick-chip" data-q="請白話解讀我的紫微生年四化（祿權科忌）">生年四化解析</button>
+            <button type="button" class="quick-chip" data-q="請結合我的八字五行給我生活與作息調整建議">五行平衡建議</button>
+            <button type="button" class="quick-chip" data-q="請結合我剛掃描的台灣民俗擇日結果與我的八字給建議">結合擇日結果點評</button>
+          </div>
+
+          <div class="chat-messages" id="chatMessages"></div>
+
+          <form class="chat-composer" id="chatForm">
+            <textarea id="chatInput" rows="1" placeholder="直接輸入你想問的問題，例如：「我明年適合轉職嗎？」「這組八字跟夫妻宮該注意什麼？」（Enter 送出）"></textarea>
+            <button type="submit" class="btn-primary" id="chatSendBtn" style="width:auto;padding:10px 20px;">送出提問</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== 1. 擇日日曆與多源比對 ==================== -->
-    <section class="workspace active" id="tab-almanac">
+    <section class="workspace" id="tab-almanac">
       <div class="split-layout">
         <aside class="panel-card sticky-panel">
           <div class="section-header">
@@ -143,6 +270,7 @@
             <div class="pill-group">
               <button type="button" class="btn-secondary active" id="viewCardsBtn">卡片明細</button>
               <button type="button" class="btn-secondary" id="viewCalendarBtn">互動月曆</button>
+              <button type="button" class="btn-secondary" id="askAlmanacChatBtn">帶入互動解盤室</button>
             </div>
           </div>
 
@@ -279,7 +407,7 @@
           </form>
 
           <div class="caveat-box" style="margin-top: 16px;">
-            提示：排盤後可<strong>點擊任一宮位</strong>，系統將自動以翠玉綠框標示其「三方四正」（對宮遷移與三合宮）並於下方顯示詳細星曜與大限。
+            提示：點擊任一宮位會自動以翠玉綠框標示「三方四正」，並可一鍵把該宮位帶去問「互動解盤室」的命理顧問！
           </div>
         </aside>
 
@@ -351,7 +479,7 @@
 
   <footer class="footer">
     <div>
-      <strong>本機離線隱私保護：</strong>所有生辰與擇日運算皆於本機記憶體即時完成，絕不上傳雲端，亦不預設寫入磁碟。
+      <strong>本機離線隱私保護：</strong>所有生辰與擇日運算皆於本機記憶體即時完成；僅在您主動切換「AI 深度對話」時，才會傳送至您自行指定的模型端點。
     </div>
     <div>
       <strong>文化研究聲明：</strong>僅供台灣傳統曆法、民俗擇日與開源命理引擎多源對照研究，不構成科學預測，亦未重製受著作權保護之付費年度通書頁表。

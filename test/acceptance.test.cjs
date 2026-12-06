@@ -5,6 +5,7 @@
  * Traditional Chinese normalization, Taiwan holidays, CLI, and Local Web Server APIs.
  */
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { getRuntimeCapabilities } = require('../src/config.cjs');
@@ -13,6 +14,7 @@ const { rangeReport, holiday, compareSolarTerms } = require('../src/almanac.cjs'
 const { getDayHours } = require('../src/hours.cjs');
 const { calculateBazi } = require('../src/bazi.cjs');
 const { natalChart } = require('../src/ziwei.cjs');
+const { interpretOffline } = require('../src/interpreter.cjs');
 const { startServer } = require('../src/server.cjs');
 
 const SYNTHETIC_NATAL = {
@@ -51,6 +53,9 @@ async function runAll() {
     assert.equal(toTrad('动土'), '動土');
     assert.equal(toTrad('惊蛰'), '驚蟄');
     assert.equal(toTrad('青龙'), '青龍');
+    assert.equal(toTrad('indirect_wealth'), '偏財');
+    assert.equal(toTrad('reverse'), '逆行');
+    assert.equal(toTrad('畢乌'), '畢烏');
   });
 
   await test('range report full 51-day window', () => {
@@ -178,14 +183,96 @@ async function runAll() {
     assert.ok(out.includes('2027-01-12'));
   });
 
-  await test('local HTTP Web Server API & static frontend end-to-end', async () => {
+  await test('local HTTP Web Server API, interactive chat & SSE streaming end-to-end', async () => {
     const { server, url } = await startServer({ host: '127.0.0.1', port: 0 });
+    // Spin up an ephemeral mock OpenAI-compatible SSE server to verify /api/chat/models and streaming /api/chat
+    const mockLlm = http.createServer((req, res) => {
+      if (req.url === '/v1/models') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ data: [{ id: 'mock-fortune-model' }] }));
+        return;
+      }
+      if (req.url === '/v1/chat/completions') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+        res.write('data: {"choices":[{"delta":{"content":"你的命盤"}}]}\n\n');
+        res.write('data: {"choices":[{"delta":{"content":"格局沉穩。"}}]}\n\n');
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((r) => mockLlm.listen(0, '127.0.0.1', r));
+    const mockPort = mockLlm.address().port;
+
     try {
       const statusRes = await fetch(`${url}/api/status`);
       assert.equal(statusRes.status, 200);
       const statusJson = await statusRes.json();
       assert.equal(statusJson.ok, true);
-      assert.equal(statusJson.version, '2.0.0');
+      assert.equal(statusJson.version, '2.1.0');
+
+      const syncRes = await fetch(`${url}/api/profile/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: '2000-08-16', time: '04:30', city: 'taipei', gender: 'female', targetYear: 2026 }),
+      });
+      const syncJson = await syncRes.json();
+      assert.equal(syncJson.ok, true);
+      assert.equal(syncJson.resolvedTimeIndex, 2);
+      assert.ok(syncJson.bazi.daYun.cycles.length >= 8);
+      assert.equal(syncJson.ziwei.chart.palaces.length, 12);
+
+      // Offline interactive interpreter check
+      const offlineUnit = interpretOffline({
+        question: '請解析我的感情互動模式與夫妻宮重點',
+        bazi: syncJson.bazi,
+        ziwei: syncJson.ziwei,
+      });
+      assert.equal(offlineUnit.intent, 'love');
+      assert.ok(offlineUnit.reply.includes('夫妻'));
+      assert.ok(offlineUnit.citations.length >= 2);
+
+      const chatOfflineRes = await fetch(`${url}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'offline',
+          messages: [{ role: 'user', content: '請看今年流年與大運' }],
+          context: { bazi: syncJson.bazi, ziwei: syncJson.ziwei },
+        }),
+      });
+      const chatOfflineJson = await chatOfflineRes.json();
+      assert.equal(chatOfflineJson.ok, true);
+      assert.equal(chatOfflineJson.intent, 'timing');
+      assert.ok(chatOfflineJson.reply.includes('2026'));
+
+      // Model discovery + streaming LLM chat test against local mock OpenAI endpoint
+      const modelsRes = await fetch(`${url}/api/chat/models`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl: `http://127.0.0.1:${mockPort}/v1` }),
+      });
+      const modelsJson = await modelsRes.json();
+      assert.equal(modelsJson.ok, true);
+      assert.deepEqual(modelsJson.models, ['mock-fortune-model']);
+
+      const chatStreamRes = await fetch(`${url}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'llm',
+          stream: true,
+          messages: [{ role: 'user', content: '給我一句總結' }],
+          context: { bazi: syncJson.bazi, ziwei: syncJson.ziwei },
+          llm: { baseUrl: `http://127.0.0.1:${mockPort}/v1`, model: 'mock-fortune-model' },
+        }),
+      });
+      assert.equal(chatStreamRes.status, 200);
+      const sseText = await chatStreamRes.text();
+      assert.ok(sseText.includes('你的命盤'));
+      assert.ok(sseText.includes('格局沉穩。'));
 
       const almRes = await fetch(`${url}/api/almanac/search`, {
         method: 'POST',
@@ -196,33 +283,16 @@ async function runAll() {
       assert.equal(almJson.ok, true);
       assert.equal(almJson.report.checkedDays, 5);
 
-      const baziRes = await fetch(`${url}/api/bazi`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: '2000-08-16', time: '04:30', city: 'taipei', gender: 'female' }),
-      });
-      const baziJson = await baziRes.json();
-      assert.equal(baziJson.ok, true);
-      assert.ok(baziJson.data.daYun.cycles.length >= 8);
-
-      const zwRes = await fetch(`${url}/api/ziwei`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: '2000-08-16', timeIndex: 2, gender: 'female', targetDate: '2026-12-06' }),
-      });
-      const zwJson = await zwRes.json();
-      assert.equal(zwJson.ok, true);
-      assert.equal(zwJson.data.chart.palaces.length, 12);
-
       const homeRes = await fetch(`${url}/`);
       assert.equal(homeRes.status, 200);
       const html = await homeRes.text();
-      assert.ok(html.includes('台灣命理與民俗擇日多引擎系統'));
+      assert.ok(html.includes('互動解盤室'));
 
       const traversalRes = await fetch(`${url}/../package.json`);
       assert.ok([403, 404].includes(traversalRes.status));
     } finally {
       await new Promise((r) => server.close(r));
+      await new Promise((r) => mockLlm.close(r));
     }
   });
 
