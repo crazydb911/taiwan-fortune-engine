@@ -1,0 +1,140 @@
+{
+  "project": "Taiwan Fortune & Almanac Multi-Engine System",
+  "version": "2.0.0",
+  "verifiedAt": "2026-12-06",
+  "locale": "zh-TW",
+  "classification": "Cultural folk-research, calendar arithmetic, no scientific validation of divination",
+  "books": [
+    {
+      "id": "hong-chaohe",
+      "title": "繼成堂洪潮和通書傳統",
+      "type": "traditional-almanac-lineage",
+      "status": "historiographically-confirmed; no licensed contemporary tables",
+      "source": "國立臺灣歷史博物館艋舺聚福堂通書典藏",
+      "url": "https://collections.nmth.gov.tw/CollectionContent.aspx?a=132&rno=2001.013.0098",
+      "rights": "No text/tables copied; bibliographic context only",
+      "role": "Cultural Taiwan tradition benchmark"
+    },
+    {
+      "id": "xieji",
+      "title": "欽定協紀辨方書（四庫全書本）卷十一",
+      "type": "public-domain-classic",
+      "status": "public original accessible; custom interpretation provisional",
+      "url": "https://zh.wikisource.org/zh-hant/欽定協紀辨方書_(四庫全書本)/卷11",
+      "rights": "Original Qing-era work public-domain; excerpts paraphrased; wiki transcription attribution",
+      "role": "Traditional use-specific auspicious/inauspicious gods and separate marriage-contract/ritual activities"
+    },
+    {
+      "id": "cai-2027",
+      "title": "2027 蔡炳圳七政經緯通書 正福堂專業版",
+      "type": "modern-copyright-book",
+      "status": "bibliography and publisher listing verified; book pages NOT possessed",
+      "year": 2027,
+      "author": "蔡炳圳",
+      "publisher": "正福堂",
+      "url": "https://www.chinyuan.com.tw/combook/more?id=11262",
+      "rights": "Copyright protected. No full tables, pages, or rule copy without permission.",
+      "role": "Taiwan published almanac cross-check pending licensed book"
+    },
+    {
+      "id": "lin-2011",
+      "title": "嫁娶擇日要則",
+      "author": "林義章",
+      "type": "modern-copyright-book",
+      "publisher": "大孚",
+      "year": 2011,
+      "isbn": "9789577652218",
+      "url": "https://www.ncc.com.tw/books/goods.php?id=7595",
+      "status": "table of contents and descriptive listing verified; full text NOT available",
+      "rights": "Bibliography and independently expressed structure only",
+      "role": "Taiwan ritual sequence and deep wedding-course reference"
+    },
+    {
+      "id": "fu-jen-thesis",
+      "title": "婚禮擇日研究",
+      "author": "何綵峰",
+      "year": 2019,
+      "type": "academic-thesis",
+      "url": "https://ndltd.ncl.edu.tw/cgi-bin/gs32/gsweb.cgi/ccd=RGBsTP/search?s=id%3D%22107FJU01183007%22.&searchmode=basic",
+      "status": "thesis bibliographic details/contents verified, full text not independently accessed",
+      "rights": "Citation only",
+      "role": "Comparative examination of Xieji, Aotou, Taiwanese wedding course"
+    },
+    {
+      "id": "nmth-ritual",
+      "title": "迎婚日課／嫁娶吉課",
+      "type": "museum-record",
+      "source": "國立臺灣歷史博物館/國家文化記憶庫",
+      "url": "https://tcmb.culture.tw/zh-tw/detail?id=11000153220&indexCode=MOCCOLLECTIONS",
+      "status": "public object description verified",
+      "rights": "Images protected; only description and facts quoted by reference",
+      "role": "Ritual order: 納采、裁衣、安床、迎娶、上轎、進房"
+    },
+    {
+      "id": "ris",
+      "title": "內政部戶政司：結婚登記作業",
+      "type": "official-legal-guidance",
+      "url": "https://www.ris.gov.tw/documents/html/8/7/1/150_Q04.html",
+      "status": "current official published instructions",
+      "role": "Registration effective-date appointments and advance processing"
+    },
+    {
+      "id": "dgpa",
+      "title": "行政院人事行政總處：中華民國政府行政機關辦公日曆表",
+      "type": "official-holiday",
+      "url": "https://www.dgpa.gov.tw/information?pid=12983&uid=82",
+      "status": "2026-2027 confirmed; 2028 statutory projection",
+      "role": "National and administrative holidays; private sector may differ"
+    }
+  ],
+  "github": [
+    {
+      "repo": "SylarLong/iztro",
+      "url": "https://github.com/SylarLong/iztro",
+      "license": "MIT",
+      "version": "2.6.3",
+      "status": "core Zi Wei Dou Shu 12-palace & horoscope engine",
+      "note": "Multi-school Ziwei; do not score marriage YiJi with Ziwei"
+    },
+    {
+      "repo": "6tail/lunar-javascript",
+      "url": "https://github.com/6tail/lunar-javascript",
+      "license": "MIT",
+      "version": "1.7.7",
+      "status": "core lunar calendar, 12-hour almanac & Yi/Ji engine"
+    },
+    {
+      "repo": "@mingora/bazi",
+      "url": "https://www.npmjs.com/package/@mingora/bazi",
+      "license": "MIT",
+      "version": "0.1.0",
+      "status": "core True Solar Time BaZi & DaYun engine"
+    },
+    {
+      "repo": "OPN48/cnlunar",
+      "url": "https://github.com/OPN48/cnlunar",
+      "license": "MIT",
+      "version": "0.2.5",
+      "status": "optional independent folk almanac for conflict surfacing"
+    },
+    {
+      "repo": "yuangu/sxtwl_cpp",
+      "url": "https://github.com/yuangu/sxtwl_cpp",
+      "license": "BSD-3-Clause",
+      "version": "2.0.7",
+      "status": "optional independent C++ astronomical solar-term verification"
+    }
+  ],
+  "implementationPolicy": {
+    "crossPlatform": true,
+    "gracefulDegradation": true,
+    "independentAstronomy": true,
+    "separateCivilRegistrationFromRitual": true,
+    "sourceProvenanceRequired": true,
+    "sourceDisagreementsNeverSilentlyResolved": true,
+    "privateInputAndResults": true,
+    "copyProtectedAnnualTables": false,
+    "uniformTraditionalAuthority": false,
+    "noScientificPredictionClaim": true
+  }
+}

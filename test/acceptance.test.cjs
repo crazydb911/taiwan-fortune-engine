@@ -1,0 +1,251 @@
+'use strict';
+/**
+ * Comprehensive Cross-Platform Acceptance Test Suite (v2.0.0)
+ * Verifies Almanac, 12-Hour Shichen, BaZi + DaYun, ZiWei + Horoscope,
+ * Traditional Chinese normalization, Taiwan holidays, CLI, and Local Web Server APIs.
+ */
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { getRuntimeCapabilities } = require('../src/config.cjs');
+const { toTrad } = require('../src/trad.cjs');
+const { rangeReport, holiday, compareSolarTerms } = require('../src/almanac.cjs');
+const { getDayHours } = require('../src/hours.cjs');
+const { calculateBazi } = require('../src/bazi.cjs');
+const { natalChart } = require('../src/ziwei.cjs');
+const { startServer } = require('../src/server.cjs');
+
+const SYNTHETIC_NATAL = {
+  year: ['子', '戌'],
+  day: ['午', '戌'],
+  possibleHour: ['丑', '寅', '巳'],
+  parentsYear: ['寅'],
+  femaleYear: '子',
+};
+
+const results = [];
+
+async function test(name, fn) {
+  try {
+    await fn();
+    results.push({ test: name, ok: true });
+  } catch (err) {
+    results.push({ test: name, ok: false, error: err.message });
+  }
+}
+
+async function runAll() {
+  const caps = getRuntimeCapabilities(true);
+  const data = rangeReport({
+    from: '2026-12-17',
+    to: '2027-02-05',
+    event: 'wedding',
+    natal: SYNTHETIC_NATAL,
+    max: 30,
+  });
+  const find = (d) => data.all.find((x) => x.date === d);
+
+  await test('traditional chinese normalization dictionary', () => {
+    assert.equal(toTrad('结婚姻'), '結婚姻');
+    assert.equal(toTrad('纳采'), '納采');
+    assert.equal(toTrad('动土'), '動土');
+    assert.equal(toTrad('惊蛰'), '驚蟄');
+    assert.equal(toTrad('青龙'), '青龍');
+  });
+
+  await test('range report full 51-day window', () => {
+    assert.equal(data.checkedDays, 51);
+  });
+
+  await test('2027-01-12 wedding candidate + Dali month + folk flags + Zi-Mao penalty', () => {
+    const x = find('2027-01-12');
+    assert.ok(x);
+    assert.equal(x.evidence.primary.yi, true);
+    if (caps.cnlunar.available) {
+      assert.equal(x.support, 'both-yi');
+      assert.equal(x.scope, 'candidate-dual-almanac');
+    } else {
+      assert.equal(x.scope, 'candidate-single-source');
+    }
+    assert.equal(x.traditional.taiwanDaliMonth.monthMatches, true);
+    assert.ok(x.traditional.customFlags.some((s) => s.includes('月忌')));
+    assert.ok(x.traditional.natal.possibleRelations.some((r) => r.type.includes('子卯刑')));
+  });
+
+  await test('2027-02-05 dual-source conflict surfaced when cnlunar is active', () => {
+    const x = find('2027-02-05');
+    assert.ok(x);
+    if (caps.cnlunar.available) {
+      assert.equal(x.support, 'contradiction');
+      assert.equal(x.scope, 'disputed-source-conflict');
+      assert.equal(x.evidence.primary.yi, true);
+      assert.equal(x.evidence.independent.ji, true);
+    } else {
+      assert.equal(x.evidence.independent.available, false);
+    }
+  });
+
+  await test('2027-01-01 direct natal clash excluded despite auspicious almanac', () => {
+    const x = find('2027-01-01');
+    assert.equal(x.scope, 'excluded-direct-clash');
+  });
+
+  await test('parents year branch clash warning surfaced', () => {
+    // 2026-12-23 or any Shen day clashes with Yin (寅) parent branch
+    const shenDay = data.all.find((x) => x.pillars.day.endsWith('申'));
+    assert.ok(shenDay);
+    assert.ok(shenDay.traditional.natal.parentsYearClashes.includes('寅'));
+    assert.ok(shenDay.warnings.some((w) => w.includes('父母年支')));
+  });
+
+  await test('2026-2028 Taiwan holiday calendar coverage & certainty levels', () => {
+    assert.equal(holiday('2026-12-25').fixedHoliday, true);
+    assert.equal(holiday('2026-12-26').weekend, true);
+    assert.equal(holiday('2027-02-04').fixedHoliday, true);
+    assert.equal(holiday('2027-10-10').fixedHoliday, true);
+    assert.equal(holiday('2028-01-26').fixedHoliday, true);
+    assert.equal(holiday('2028-01-26').certainty, 'statutory-projected');
+  });
+
+  await test('registration separated from classical wedding + 3 advance working dates', () => {
+    const x = rangeReport({ from: '2027-01-12', to: '2027-01-12', event: 'registration', natal: SYNTHETIC_NATAL, max: 1 }).all[0];
+    assert.equal(x.evidence.classification, 'proxy-historical-only');
+    assert.equal(x.evidence.independent.category, '結婚姻');
+    assert.equal(x.evidence.primary.category, '嫁娶');
+    assert.equal(x.advanceRegistryDates.length, 3);
+  });
+
+  await test('opening event class supported', () => {
+    const r = rangeReport({ from: '2027-01-12', to: '2027-01-14', event: 'opening', max: 3 });
+    assert.equal(r.checkedDays, 3);
+    assert.equal(r.all[0].evidence.primary.category, '開市');
+  });
+
+  await test('12 Shichen auspicious hours engine returns 13 slots & clash check', () => {
+    const h = getDayHours('2027-01-12', { event: 'wedding', natalBranches: ['子'] });
+    assert.equal(h.hours.length, 13);
+    const wuSlot = h.hours.find((s) => s.branch === '午');
+    assert.ok(wuSlot.clashesWithNatal.includes('子'));
+  });
+
+  await test('BaZi true solar time + DaYun bug fix + ±uncertainty scenarios', async () => {
+    const b = await calculateBazi({
+      date: '2000-08-16',
+      time: '04:30',
+      longitude: 121.5654,
+      gender: 'female',
+      certainty: 'approximate',
+      uncertaintyMinutes: 60,
+      targetYear: 2026,
+    });
+    assert.ok(b.pillars.year.ganZhi);
+    assert.ok(b.pillars.day.naYin);
+    assert.ok(b.daYun, 'DaYun must be present when gender is provided');
+    assert.ok(b.daYun.cycles.length >= 8);
+    assert.equal(b.scenarios.length, 2);
+    assert.equal(b.annual.year, 2026);
+  });
+
+  await test('ZiWei 12 palaces with brightness, SiHua, SanFangSiZheng & horoscope', () => {
+    const z = natalChart({ date: '2000-08-16', timeIndex: 2, gender: 'female', targetDate: '2026-12-06' });
+    assert.equal(z.chart.palaces.length, 12);
+    assert.ok(z.chart.palaces.some((p) => p.name === '命宮'));
+    assert.ok(z.chart.palaces.some((p) => p.isBodyPalace));
+    assert.ok(z.chart.natalMutagens.length >= 4);
+    assert.ok(z.chart.palaces[0].sanFangSiZheng.opposite === 6);
+    assert.ok(z.horoscope && z.horoscope.yearly && z.horoscope.decadal);
+  });
+
+  await test('solar terms independent verification or graceful fallback', () => {
+    const t = compareSolarTerms(2027);
+    if (caps.sxtwl.available) {
+      assert.equal(t.available, true);
+      assert.equal(t.compared, 24);
+      assert.ok(t.maxAbsSeconds <= 25);
+      assert.equal(t.over5min.length, 0);
+    } else {
+      assert.equal(t.available, false);
+    }
+  });
+
+  await test('CLI text formatter executes cleanly with --no-save', () => {
+    const bin = path.resolve(__dirname, '../bin/taiwan-fortune.cjs');
+    const out = execFileSync(process.execPath, [bin, 'day', '--date', '2027-01-12', '--event', 'wedding', '--format', 'text', '--no-save'], {
+      encoding: 'utf8',
+      timeout: 20000,
+    });
+    assert.ok(out.includes('台灣民俗擇日多引擎比對報表'));
+    assert.ok(out.includes('2027-01-12'));
+  });
+
+  await test('local HTTP Web Server API & static frontend end-to-end', async () => {
+    const { server, url } = await startServer({ host: '127.0.0.1', port: 0 });
+    try {
+      const statusRes = await fetch(`${url}/api/status`);
+      assert.equal(statusRes.status, 200);
+      const statusJson = await statusRes.json();
+      assert.equal(statusJson.ok, true);
+      assert.equal(statusJson.version, '2.0.0');
+
+      const almRes = await fetch(`${url}/api/almanac/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: '2027-01-10', to: '2027-01-14', event: 'wedding' }),
+      });
+      const almJson = await almRes.json();
+      assert.equal(almJson.ok, true);
+      assert.equal(almJson.report.checkedDays, 5);
+
+      const baziRes = await fetch(`${url}/api/bazi`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: '2000-08-16', time: '04:30', city: 'taipei', gender: 'female' }),
+      });
+      const baziJson = await baziRes.json();
+      assert.equal(baziJson.ok, true);
+      assert.ok(baziJson.data.daYun.cycles.length >= 8);
+
+      const zwRes = await fetch(`${url}/api/ziwei`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: '2000-08-16', timeIndex: 2, gender: 'female', targetDate: '2026-12-06' }),
+      });
+      const zwJson = await zwRes.json();
+      assert.equal(zwJson.ok, true);
+      assert.equal(zwJson.data.chart.palaces.length, 12);
+
+      const homeRes = await fetch(`${url}/`);
+      assert.equal(homeRes.status, 200);
+      const html = await homeRes.text();
+      assert.ok(html.includes('台灣命理與民俗擇日多引擎系統'));
+
+      const traversalRes = await fetch(`${url}/../package.json`);
+      assert.ok([403, 404].includes(traversalRes.status));
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  const failures = results.filter((r) => !r.ok);
+  const summary = {
+    suite: 'taiwan-fortune-engine acceptance v2.0.0',
+    platform: caps.platform,
+    verificationMode:
+      caps.cnlunar.available && caps.sxtwl.available
+        ? 'full-multi-engine'
+        : caps.cnlunar.available
+          ? 'dual-almanac-no-sxtwl'
+          : 'single-engine-fallback',
+    total: results.length,
+    passed: results.length - failures.length,
+    failed: failures.length,
+    tests: results,
+  };
+  process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
+  if (failures.length) process.exitCode = 1;
+}
+
+runAll().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

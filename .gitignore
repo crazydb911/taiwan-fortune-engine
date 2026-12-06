@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Private birth charts, manual book notes, and local saved records (NEVER COMMIT)
+private-results/
+*.private.json
+*.private.md
+*-private-*.md
+*-private-*.json
+MANUAL-DATE-NOTES*.json
+.env
+.env.*
+
+# Archives / vendor binaries
+*.tar.gz
+*.whl
+*.zip
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+*.bak

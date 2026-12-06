@@ -1,0 +1,4 @@
+# Optional independent cross-verification engines (recommended)
+# Installing these enables dual-almanac conflict detection & independent astronomical solar-term verification.
+cnlunar>=0.2.5
+sxtwl>=2.0.7
