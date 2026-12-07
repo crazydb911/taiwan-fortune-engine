@@ -294,6 +294,33 @@ async function runAll() {
       await new Promise((r) => server.close(r));
       await new Promise((r) => mockLlm.close(r));
     }
+
+    // Public hardened mode must block server-side LLM SSRF proxy while keeping offline chat working
+    const pub = await startServer({ host: '127.0.0.1', port: 0, publicMode: true });
+    try {
+      const pubStatus = await (await fetch(`${pub.url}/api/status`)).json();
+      assert.equal(pubStatus.publicMode, true);
+      const blockedModels = await fetch(`${pub.url}/api/chat/models`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl: 'http://127.0.0.1:18083/v1' }),
+      });
+      assert.equal(blockedModels.status, 403);
+      const blockedLlm = await fetch(`${pub.url}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'llm', messages: [{ role: 'user', content: 'hi' }] }),
+      });
+      assert.equal(blockedLlm.status, 403);
+      const okOffline = await fetch(`${pub.url}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'offline', messages: [{ role: 'user', content: '整體命格' }] }),
+      });
+      assert.equal(okOffline.status, 200);
+    } finally {
+      await new Promise((r) => pub.server.close(r));
+    }
   });
 
   const failures = results.filter((r) => !r.ok);

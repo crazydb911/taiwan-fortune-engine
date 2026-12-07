@@ -35,7 +35,7 @@ const COMMANDS = [
   'read',
 ];
 
-const BOOL_FLAGS = new Set(['no-save', 'include-hours', 'help']);
+const BOOL_FLAGS = new Set(['no-save', 'include-hours', 'help', 'public']);
 
 function parseArgs(raw) {
   const flags = {};
@@ -159,7 +159,8 @@ async function main(argvInput = process.argv.slice(2)) {
   if (cmd === 'web') {
     const host = f.host || process.env.TAIWAN_FORTUNE_HOST || '127.0.0.1';
     const port = Number(f.port || process.env.TAIWAN_FORTUNE_PORT || 3888);
-    await startServer({ host, port });
+    const publicMode = Boolean(f.public) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
+    await startServer({ host, port, publicMode });
     return;
   }
 

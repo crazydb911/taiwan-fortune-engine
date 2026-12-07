@@ -239,6 +239,19 @@ async function initApp() {
     const status = await api('/api/status');
     state.cities = status.cities || {};
     state.llmEnvConfigured = Boolean(status.llmEnvConfigured);
+    state.publicMode = Boolean(status.publicMode);
+
+    if (state.publicMode) {
+      document.querySelector('.mode-switch')?.setAttribute('style', 'display:none;');
+      document.getElementById('toggleLlmSettingsBtn')?.setAttribute('style', 'display:none;');
+      document.getElementById('llmSettingsDrawer')?.classList.remove('open');
+      const badge = document.getElementById('chatModeBadge');
+      if (badge) {
+        badge.textContent = '公開安全模式 · 離線白話引擎';
+        badge.className = 'badge badge-jade';
+      }
+      state.chatMode = 'offline';
+    }
 
     const modeMap = {
       'full-multi-engine': '本機離線 · 全五引擎交叉驗證',

@@ -27,9 +27,16 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'no-referrer',
+};
+
 function sendJson(res, statusCode, payload) {
   const body = Buffer.from(JSON.stringify(payload), 'utf8');
   res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': body.length,
     'Cache-Control': 'no-store',
@@ -76,9 +83,9 @@ function serveStatic(res, urlPath) {
   const ext = path.extname(resolved).toLowerCase();
   const data = fs.readFileSync(resolved);
   res.writeHead(200, {
+    ...SECURITY_HEADERS,
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'Content-Length': data.length,
-    'X-Content-Type-Options': 'nosniff',
   });
   res.end(data);
 }
@@ -241,11 +248,44 @@ async function handleChat(req, res) {
   }
 }
 
-function createAppServer() {
+function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
+  const buckets = new Map();
+  return function checkLimit(req) {
+    const now = Date.now();
+    const rawIp =
+      req.headers['cf-connecting-ip'] ||
+      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const ip = String(rawIp);
+    let entry = buckets.get(ip);
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(ip, entry);
+    }
+    entry.count += 1;
+    if (buckets.size > 2000) {
+      for (const [k, v] of buckets) {
+        if (now > v.resetAt) buckets.delete(k);
+      }
+    }
+    return entry.count <= maxHits;
+  };
+}
+
+function createAppServer({ publicMode = false } = {}) {
+  const isPublic = Boolean(publicMode) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
+  const checkApiLimit = createRateLimiter({ windowMs: 60000, maxHits: isPublic ? 50 : 300 });
+
   return http.createServer(async (req, res) => {
     try {
       const parsed = new URL(req.url || '/', 'http://127.0.0.1');
       const pathname = parsed.pathname;
+
+      if (pathname.startsWith('/api/') && !checkApiLimit(req)) {
+        sendJson(res, 429, { ok: false, error: '請求頻率過高，請稍候一分鐘再試' });
+        return;
+      }
 
       if (req.method === 'GET' && pathname === '/api/status') {
         const caps = getRuntimeCapabilities();
@@ -253,6 +293,7 @@ function createAppServer() {
           ok: true,
           name: 'taiwan-fortune-engine',
           version: '2.1.0',
+          publicMode: isPublic,
           platform: caps.platform,
           nodeVersion: caps.nodeVersion,
           engines: {
@@ -268,8 +309,8 @@ function createAppServer() {
               : caps.cnlunar.available
                 ? 'dual-almanac-no-sxtwl'
                 : 'single-engine-fallback',
-          llmEnvConfigured: Boolean(process.env.TAIWAN_FORTUNE_LLM_URL),
-          llmEnvModel: process.env.TAIWAN_FORTUNE_LLM_MODEL || null,
+          llmEnvConfigured: isPublic ? false : Boolean(process.env.TAIWAN_FORTUNE_LLM_URL),
+          llmEnvModel: isPublic ? null : process.env.TAIWAN_FORTUNE_LLM_MODEL || null,
           events: EVENT_META,
           cities: TAIWAN_CITIES,
           timeIndexLabels: TIME_INDEX_LABELS,
@@ -325,11 +366,34 @@ function createAppServer() {
       }
 
       if (req.method === 'POST' && pathname === '/api/chat/models') {
+        if (isPublic) {
+          sendJson(res, 403, { ok: false, error: '公開外網模式已停用伺服器端模型代理（防 SSRF 安全防護），請使用內建離線白話引擎' });
+          return;
+        }
         await handleListModels(req, res);
         return;
       }
 
       if (req.method === 'POST' && pathname === '/api/chat') {
+        if (isPublic) {
+          const body = await readJsonBody(req);
+          if (body.mode === 'llm') {
+            sendJson(res, 403, { ok: false, error: '公開外網模式已停用伺服器端模型代理（防 SSRF 安全防護），請使用內建離線白話引擎' });
+            return;
+          }
+          const context = body.context || {};
+          const messages = Array.isArray(body.messages) ? body.messages : [];
+          const lastUserMsg =
+            [...messages].reverse().find((m) => m && m.role === 'user')?.content || String(body.question || '');
+          const out = interpretOffline({
+            question: lastUserMsg,
+            bazi: context.bazi || null,
+            ziwei: context.ziwei || null,
+            almanac: context.almanac || null,
+          });
+          sendJson(res, 200, { ok: true, ...out });
+          return;
+        }
         await handleChat(req, res);
         return;
       }
@@ -418,17 +482,22 @@ function createAppServer() {
   });
 }
 
-function startServer({ host = '127.0.0.1', port = 3888 } = {}) {
+function startServer({ host = '127.0.0.1', port = 3888, publicMode = false } = {}) {
   return new Promise((resolve, reject) => {
-    const server = createAppServer();
+    const isPublic = Boolean(publicMode) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
+    const server = createAppServer({ publicMode: isPublic });
     server.on('error', reject);
     server.listen(port, host, () => {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`;
-      console.log(`Taiwan Fortune Engine Web UI v2.1.0 running at ${url} (bind: ${host})`);
-      console.log('Privacy mode: stateless in-memory calculation (no cloud uploads unless AI endpoint is explicitly configured).');
-      resolve({ server, host, port: actualPort, url });
+      console.log(`Taiwan Fortune Engine Web UI v2.1.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
+      console.log(
+        isPublic
+          ? 'Security mode: PUBLIC hardened (server-side LLM proxy disabled against SSRF, rate limiting active, stateless memory-only).'
+          : 'Privacy mode: stateless in-memory calculation (no cloud uploads unless AI endpoint is explicitly configured).'
+      );
+      resolve({ server, host, port: actualPort, url, publicMode: isPublic });
     });
   });
 }
