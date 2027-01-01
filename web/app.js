@@ -31,14 +31,14 @@ const TOPIC_PROMPTS = {
 };
 
 const SCOPE_LABELS = {
-  'candidate-dual-almanac': { text: '雙黃曆共識吉日', cls: 'status-ok' },
-  'candidate-proxy-only': { text: '雙源正向（間接參考）', cls: 'status-ok' },
-  'candidate-single-source': { text: '單源宜', cls: 'status-warn' },
-  'needs-review': { text: '需人工覆核', cls: 'status-warn' },
-  'disputed-source-conflict': { text: '兩套黃曆分歧', cls: 'status-warn' },
-  'rejected-both-avoid': { text: '雙黃曆皆忌', cls: 'status-clash' },
-  'rejected-single-avoid': { text: '單源忌', cls: 'status-clash' },
-  'excluded-direct-clash': { text: '與生辰正沖排除', cls: 'status-clash' },
+  'candidate-dual-almanac': { text: '特選吉日', cls: 'status-ok' },
+  'candidate-proxy-only': { text: '推薦吉日', cls: 'status-ok' },
+  'candidate-single-source': { text: '可用吉日', cls: 'status-ok' },
+  'needs-review': { text: '次選參考', cls: 'status-warn' },
+  'disputed-source-conflict': { text: '派別分歧', cls: 'status-warn' },
+  'rejected-both-avoid': { text: '不宜選用', cls: 'status-clash' },
+  'rejected-single-avoid': { text: '不宜選用', cls: 'status-clash' },
+  'excluded-direct-clash': { text: '沖煞避開', cls: 'status-clash' },
 };
 
 const EL_META = {
@@ -1024,32 +1024,63 @@ async function runAlmanacSearch() {
     });
     state.almanacReport = res.report;
     const c = res.report.counts || {};
-    const okCount = (c['candidate-dual-almanac'] || 0) + (c['candidate-proxy-only'] || 0) + (c['candidate-single-source'] || 0);
-    document.getElementById('almanacSummary').textContent = `SCANNED ${res.report.checkedDays}D // CONSENSUS ${okCount} · CONFLICT ${c['disputed-source-conflict'] || 0} · CLASH ${c['excluded-direct-clash'] || 0}`;
+    const topCount = (c['candidate-dual-almanac'] || 0) + (c['candidate-proxy-only'] || 0) + (c['candidate-single-source'] || 0);
+    const reviewCount = c['needs-review'] || 0;
+    document.getElementById('almanacSummary').textContent = `共掃描 ${res.report.checkedDays} 天 · 特選吉日 ${topCount} 天 · 次選參考 ${reviewCount} 天`;
 
     listEl.innerHTML = res.report.ranked
       .map((x) => {
         const sm = SCOPE_LABELS[x.scope] || { text: x.scope, cls: 'status-warn' };
         const p = x.evidence.primary;
         const i = x.evidence.independent;
-        const pTxt = p.yi ? `宜${p.category}` : p.ji ? `忌${p.category}` : '未標示';
-        const iTxt = i.available ? (i.yi ? `宜${i.category}` : i.ji ? `忌${i.category}` : '未標示') : '未啟用';
         const hols = (x.holiday.items || []).map((h) => h.name).join('、');
+        const customFlags = (x.traditional?.customFlags || []).join('、');
+        const yiList = (x.almanacDetail?.yi || []).slice(0, 7).join('、') || '諸事平平';
+        const jiList = (x.almanacDetail?.ji || []).slice(0, 6).join('、') || '無重大禁忌';
+
+        let verdictSummary = '';
+        if (x.scope === 'excluded-direct-clash') {
+          verdictSummary = '此日地支與所設生辰直接相沖，建議避開。';
+        } else if (x.scope === 'candidate-dual-almanac') {
+          verdictSummary = `通書與古籍皆列宜「${p.category}」，為本區間最穩妥之選。`;
+        } else if (x.scope === 'candidate-proxy-only') {
+          verdictSummary = '傳統通書與古籍皆呈正向，適合作為現代登記或搬遷參考。';
+        } else if (x.scope === 'disputed-source-conflict') {
+          verdictSummary = `不同派別看法相反（現代通書與古典協紀一宜一忌），講究傳統者建議換日。`;
+        } else if (x.scope === 'rejected-both-avoid' || x.scope === 'rejected-single-avoid') {
+          verdictSummary = `當日黃曆明列忌「${p.category}」，不建議安排。`;
+        } else if (p.yi && !p.ji) {
+          verdictSummary = `現代通書列宜「${p.category}」，古典協紀則視為平日無忌，可視行程彈性選用。`;
+        } else if (i.available && i.yi && !i.ji) {
+          verdictSummary = `古典協紀列宜「${i.category}」，現代通書視為平日無忌。`;
+        } else {
+          verdictSummary = '當日屬平常日，無特別加分亦無直接相沖。';
+        }
+
+        const extraNotes = [];
+        if (customFlags) extraNotes.push(`民間備註：${customFlags}`);
+        if (x.traditional?.natal?.parentsYearClashes?.length) extraNotes.push('沖父母年支');
+        if (x.traditional?.taiwanDaliMonth?.monthMatches === false) extraNotes.push('非女命傳統大利月');
+        if (x.advanceRegistryDates?.length) extraNotes.push(`戶政可提前於 ${x.advanceRegistryDates.join('、')} 預約`);
+
         return `
           <article class="day-card">
             <div class="day-head">
               <div>
-                <div class="mono" style="font-size:18px;color:#ffffff;">${esc(x.date)}（週${esc(x.weekday)}）</div>
-                <div class="quiet-note" style="margin-top:3px;">農曆 ${esc(x.lunar.display)} ｜ ${esc(x.pillars.year)}年 ${esc(x.pillars.month)}月 ${esc(x.pillars.day)}日 ｜ 沖${esc(x.almanacDetail.clashZodiac)}</div>
+                <div class="mono" style="font-size:17px;color:#ffffff;">${esc(x.date)}（週${esc(x.weekday)}）</div>
+                <div class="quiet-note" style="margin-top:3px;">農曆 ${esc(x.lunar.display)} ｜ ${esc(x.pillars.day)}日（${esc(x.traditional.xieji.establish)}日・${esc(x.traditional.xieji.daySpirit)}）｜ 沖${esc(x.almanacDetail.clashZodiac)}</div>
               </div>
               <span class="day-status ${sm.cls}">${esc(sm.text)}</span>
             </div>
-            <div class="engine-row">
-              <div class="engine-cell"><span>6tail 主曆</span><strong>${esc(pTxt)}</strong></div>
-              <div class="engine-cell"><span>cnlunar 獨立曆</span><strong>${esc(iTxt)}</strong></div>
+            <div class="almanac-yiji">
+              <div class="yiji-row"><span class="yiji-tag yi">宜</span><span style="color:#dde3ee;">${esc(yiList)}</span></div>
+              <div class="yiji-row"><span class="yiji-tag ji">忌</span><span style="color:var(--ink-soft);">${esc(jiList)}</span></div>
             </div>
-            ${hols ? `<div style="font-size:13px;color:var(--jade);margin-bottom:6px;">官方假日：${esc(hols)}</div>` : ''}
-            ${x.warnings.length ? `<div class="quiet-note">${esc(x.warnings.join('；'))}</div>` : ''}
+            <div class="verdict-note">
+              <div>${esc(verdictSummary)}</div>
+              ${hols ? `<div style="color:var(--jade);margin-top:4px;">假日資訊：${esc(hols)}</div>` : ''}
+              ${extraNotes.length ? `<div style="color:var(--amber);margin-top:4px;">${esc(extraNotes.join(' ｜ '))}</div>` : ''}
+            </div>
             <div style="margin-top:12px;">
               <button type="button" class="text-link alm-hours-btn" data-date="${esc(x.date)}">展開當日十二時辰吉凶</button>
               <div class="hidden" id="alm-hrs-${esc(x.date)}"></div>
