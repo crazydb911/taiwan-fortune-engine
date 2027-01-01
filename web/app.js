@@ -217,7 +217,7 @@ function initSolarClock() {
     const hs = document.getElementById('heroShichen');
     if (tc) tc.textContent = `TPE ${timeStr} · ${shichen}`;
     if (hc) hc.textContent = timeStr;
-    if (hs) hs.textContent = `臺北即時時辰｜${shichen}（均時差真太陽時就緒）`;
+    if (hs) hs.textContent = `臺北 ${shichen} · 真太陽時就緒`;
   }
   tick();
   setInterval(tick, 1000);
@@ -619,7 +619,7 @@ function renderReadingShell() {
   const cols = [
     ['YEAR', b.pillars.year, false],
     ['MONTH', b.pillars.month, false],
-    ['DAY MASTER', b.pillars.day, true],
+    ['DAY', b.pillars.day, true],
     ['HOUR', b.pillars.hour, false],
   ];
   const strip = document.getElementById('pillarsStrip');
