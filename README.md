@@ -1,8 +1,27 @@
-# 台灣命理與民俗擇日多引擎系統（Taiwan Fortune Engine）
+# 歲時星曆｜台灣命理與民俗擇日多引擎系統（v3.0）
 
-> **繁體中文 · 台灣在地禮俗與官方日曆 · 多源交叉比對 · 本機離線隱私優先**
+> **繁體中文 · 手機優先引導式精靈（LINE LIFF 就緒） · 五引擎精準排盤 · LINE Webhook ＋ AdSense 合規架構**
 
-整合五大開源曆法與命理引擎的**跨平台（Windows / macOS / Linux / Synology NAS）**台灣傳統命理與民俗擇日研究工具，提供統一 CLI 與現代博物館通書風格（*Archival Almanac*）的本機私有網頁版介面。
+整合五大開源曆法與命理引擎的**跨平台（Windows / macOS / Linux / Synology NAS）**台灣傳統命理與民俗擇日研究工具。v3.0 全面重構為溫潤紙感引導式體驗，內建 **LRU 日曆快取與併發限流（保護家用 NAS）**、**免時辰今日一卦**、**無個資高解析分享圖卡**、**LINE Bot Reply Webhook** 與 **Google AdSense 預留版位＋隱私權／條款頁**。
+
+---
+
+## LINE 官方帳號＋LIFF＋AdSense 快速啟用環境變數
+
+啟動網頁伺服器時（建議公開外網帶 `--public` 旗標關閉伺服器端模型代理防 SSRF），可透過以下環境變數啟用 LINE 與廣告功能（均為選填，未設定則安全略過）：
+
+```bash
+export TAIWAN_FORTUNE_PUBLIC=1
+export LINE_CHANNEL_SECRET="你的 LINE Messaging API Channel Secret"
+export LINE_CHANNEL_ACCESS_TOKEN="你的 Channel Access Token"
+export LINE_LIFF_URL="https://fortune.sunchiang.eu.cc"
+export ADSENSE_CLIENT_ID="ca-pub-xxxxxxxxxxxxxxxx"
+export ADSENSE_SLOT_ID="1234567890"
+node bin/taiwan-fortune.cjs web --host 127.0.0.1 --port 3888 --public
+```
+
+- **LINE Webhook URL**：`https://<你的網域>/api/line/webhook`（採免費 Reply API 回覆 Flex 卡片，支援關鍵字「抽一卦」「今日黃曆」，並一鍵開啟 LIFF 完整互動精靈）。
+- **合規頁面**：內建 `/privacy`（隱私權政策）與 `/terms`（服務條款與免責聲明），供 Google AdSense 審核使用。
 
 ---
 

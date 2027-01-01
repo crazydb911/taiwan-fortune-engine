@@ -211,7 +211,34 @@ async function runAll() {
       assert.equal(statusRes.status, 200);
       const statusJson = await statusRes.json();
       assert.equal(statusJson.ok, true);
-      assert.equal(statusJson.version, '2.1.0');
+      assert.equal(statusJson.version, '3.0.0');
+      assert.ok(statusJson.cache && statusJson.concurrency);
+
+      // Zero-friction Daily Lot divination endpoint
+      const lotRes = await fetch(`${url}/api/divination/draw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: 'love', question: '測試問事', seed: 'fixed-seed-v3' }),
+      });
+      const lotJson = await lotRes.json();
+      assert.equal(lotJson.ok, true);
+      assert.ok(lotJson.data.hexagram.name && lotJson.data.hexagram.verdict);
+
+      // LINE Webhook rejects unconfigured or bad signature safely
+      const lineRes = await fetch(`${url}/api/line/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events: [] }),
+      });
+      assert.ok([401, 503].includes(lineRes.status));
+
+      // AdSense compliance legal pages
+      const privRes = await fetch(`${url}/privacy`);
+      assert.equal(privRes.status, 200);
+      assert.ok((await privRes.text()).includes('隱私權政策'));
+      const termsRes = await fetch(`${url}/terms`);
+      assert.equal(termsRes.status, 200);
+      assert.ok((await termsRes.text()).includes('服務條款'));
 
       const syncRes = await fetch(`${url}/api/profile/sync`, {
         method: 'POST',
@@ -286,7 +313,7 @@ async function runAll() {
       const homeRes = await fetch(`${url}/`);
       assert.equal(homeRes.status, 200);
       const html = await homeRes.text();
-      assert.ok(html.includes('互動解盤室'));
+      assert.ok(html.includes('歲時星曆'));
 
       const traversalRes = await fetch(`${url}/../package.json`);
       assert.ok([403, 404].includes(traversalRes.status));

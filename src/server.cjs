@@ -11,11 +11,16 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { WEB_DIR, DOCS_DIR, getRuntimeCapabilities, getPackageVersion } = require('./config.cjs');
-const { rangeReport, compareSolarTerms, SUPPORTED_EVENTS, EVENT_META } = require('./almanac.cjs');
+const { rangeReport, compareSolarTerms, getCacheStats, SUPPORTED_EVENTS, EVENT_META } = require('./almanac.cjs');
 const { getDayHours } = require('./hours.cjs');
 const { calculateBazi, TAIWAN_CITIES } = require('./bazi.cjs');
 const { natalChart, TIME_INDEX_LABELS } = require('./ziwei.cjs');
 const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
+const { drawDailyLot } = require('./divination.cjs');
+const { handleLineWebhook, getLineConfig } = require('./line.cjs');
+const { Semaphore } = require('./cache.cjs');
+
+const HEAVY_WORK_GATE = new Semaphore(2, 24);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -44,7 +49,7 @@ function sendJson(res, statusCode, payload) {
   res.end(body);
 }
 
-function readJsonBody(req, maxBytes = 512 * 1024) {
+function readRawBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -57,21 +62,24 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
       }
       chunks.push(chunk);
     });
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf8').trim();
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch {
-        reject(new Error('Invalid JSON body'));
-      }
-    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
 
+async function readJsonBody(req, maxBytes = 512 * 1024) {
+  const buf = await readRawBody(req, maxBytes);
+  try {
+    const raw = buf.toString('utf8').trim();
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new Error('Invalid JSON body');
+  }
+}
+
 function serveStatic(res, urlPath) {
-  const safePath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-  const resolved = path.resolve(WEB_DIR, safePath);
+  const routeAlias = urlPath === '/' ? 'index.html' : urlPath === '/privacy' ? 'privacy.html' : urlPath === '/terms' ? 'terms.html' : urlPath.replace(/^\/+/, '');
+  const resolved = path.resolve(WEB_DIR, routeAlias);
   if (!resolved.startsWith(WEB_DIR + path.sep) && resolved !== path.join(WEB_DIR, 'index.html')) {
     sendJson(res, 403, { ok: false, error: 'Forbidden path' });
     return;
@@ -82,10 +90,12 @@ function serveStatic(res, urlPath) {
   }
   const ext = path.extname(resolved).toLowerCase();
   const data = fs.readFileSync(resolved);
+  const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=300';
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'Content-Length': data.length,
+    'Cache-Control': cacheControl,
   });
   res.end(data);
 }
@@ -289,10 +299,11 @@ function createAppServer({ publicMode = false } = {}) {
 
       if (req.method === 'GET' && pathname === '/api/status') {
         const caps = getRuntimeCapabilities();
+        const lineCfg = getLineConfig();
         sendJson(res, 200, {
           ok: true,
           name: 'taiwan-fortune-engine',
-          version: '2.1.0',
+          version: '3.0.0',
           publicMode: isPublic,
           platform: caps.platform,
           nodeVersion: caps.nodeVersion,
@@ -309,12 +320,40 @@ function createAppServer({ publicMode = false } = {}) {
               : caps.cnlunar.available
                 ? 'dual-almanac-no-sxtwl'
                 : 'single-engine-fallback',
+          cache: getCacheStats(),
+          concurrency: HEAVY_WORK_GATE.stats(),
+          line: {
+            webhookConfigured: Boolean(lineCfg.channelSecret),
+            liffId: String(process.env.LINE_LIFF_ID || '').trim() || null,
+            liffUrl: lineCfg.liffUrl,
+          },
+          adsense: {
+            clientId: String(process.env.ADSENSE_CLIENT_ID || '').trim() || null,
+            slotId: String(process.env.ADSENSE_SLOT_ID || '').trim() || null,
+          },
           llmEnvConfigured: isPublic ? false : Boolean(process.env.TAIWAN_FORTUNE_LLM_URL),
           llmEnvModel: isPublic ? null : process.env.TAIWAN_FORTUNE_LLM_MODEL || null,
           events: EVENT_META,
           cities: TAIWAN_CITIES,
           timeIndexLabels: TIME_INDEX_LABELS,
         });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/line/webhook') {
+        const rawBody = await readRawBody(req);
+        const out = await handleLineWebhook(rawBody, req.headers['x-line-signature']);
+        sendJson(res, out.statusCode, out.body);
+        return;
+      }
+
+      if ((req.method === 'POST' || req.method === 'GET') && pathname === '/api/divination/draw') {
+        const body = req.method === 'POST' ? await readJsonBody(req) : {};
+        const topic = body.topic || parsed.searchParams.get('topic') || 'overview';
+        const question = body.question || parsed.searchParams.get('question') || '';
+        const seed = body.seed || parsed.searchParams.get('seed') || null;
+        const data = drawDailyLot({ topic, question, seed });
+        sendJson(res, 200, { ok: true, data });
         return;
       }
 
@@ -402,15 +441,20 @@ function createAppServer({ publicMode = false } = {}) {
         const body = await readJsonBody(req);
         const event = body.event || 'wedding';
         if (!SUPPORTED_EVENTS.includes(event)) throw new Error('Unsupported event: ' + event);
-        const report = rangeReport({
-          from: body.from,
-          to: body.to,
-          event,
-          natal: body.natal || {},
-          max: Number(body.max || 30),
-          includeHours: Boolean(body.includeHours),
-        });
-        sendJson(res, 200, { ok: true, report });
+        const release = await HEAVY_WORK_GATE.acquire();
+        try {
+          const report = rangeReport({
+            from: body.from,
+            to: body.to,
+            event,
+            natal: body.natal || {},
+            max: Number(body.max || 30),
+            includeHours: Boolean(body.includeHours),
+          });
+          sendJson(res, 200, { ok: true, report });
+        } finally {
+          release();
+        }
         return;
       }
 
@@ -426,8 +470,13 @@ function createAppServer({ publicMode = false } = {}) {
 
       if (req.method === 'GET' && pathname === '/api/almanac/terms') {
         const year = Number(parsed.searchParams.get('year') || new Date().getFullYear());
-        const data = compareSolarTerms(year);
-        sendJson(res, 200, { ok: true, data });
+        const release = await HEAVY_WORK_GATE.acquire();
+        try {
+          const data = compareSolarTerms(year);
+          sendJson(res, 200, { ok: true, data });
+        } finally {
+          release();
+        }
         return;
       }
 
@@ -491,7 +540,7 @@ function startServer({ host = '127.0.0.1', port = 3888, publicMode = false } = {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`;
-      console.log(`Taiwan Fortune Engine Web UI v2.1.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
+      console.log(`Taiwan Fortune Engine Web UI v3.0.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
       console.log(
         isPublic
           ? 'Security mode: PUBLIC hardened (server-side LLM proxy disabled against SSRF, rate limiting active, stateless memory-only).'

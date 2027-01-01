@@ -12,6 +12,12 @@ const { getRuntimeCapabilities, runPythonScript, getPackageVersion } = require('
 const { toTrad, normList, normSet } = require('./trad.cjs');
 const { parseDate, getHoliday, consecutiveRestDays, nearestAdvanceWorkingDates, FIXED_HOLIDAYS } = require('./holidays.cjs');
 const { getDayHours } = require('./hours.cjs');
+const { LruCache } = require('./cache.cjs');
+
+// Shared in-memory cache for deterministic calendar day records (saves NAS CPU under LINE traffic)
+const CNLUNAR_DAY_CACHE = new LruCache({ maxEntries: 1500, ttlMs: 24 * 3600 * 1000 });
+const SXTWL_DAY_CACHE = new LruCache({ maxEntries: 1500, ttlMs: 24 * 3600 * 1000 });
+const TERMS_CACHE = new LruCache({ maxEntries: 30, ttlMs: 7 * 24 * 3600 * 1000 });
 
 const GANZHI_OPPOSITE = {
   子: '午', 丑: '未', 寅: '申', 卯: '酉', 辰: '戌', 巳: '亥',
@@ -422,16 +428,30 @@ function rangeReport({ from, to, event = 'wedding', natal = {}, max = 30, includ
   let sxtwlUsed = false;
 
   if (caps.cnlunar.available) {
-    const cn = runPythonScript('cnlunar_read.py', ['range', from, to]).days;
-    if (cn.length !== dates.length) throw new Error('cnlunar output length mismatch');
-    dateCN = new Map(cn.map((x) => [x.date, x]));
+    const missingCn = dates.filter((d) => CNLUNAR_DAY_CACHE.get(d) === undefined);
+    if (missingCn.length > 0) {
+      const cn = runPythonScript('cnlunar_read.py', ['range', missingCn[0], missingCn[missingCn.length - 1]]).days;
+      for (const item of cn) CNLUNAR_DAY_CACHE.set(item.date, item);
+    }
+    for (const d of dates) {
+      const hit = CNLUNAR_DAY_CACHE.get(d);
+      if (!hit) throw new Error('cnlunar cache miss for ' + d);
+      dateCN.set(d, hit);
+    }
     cnlunarUsed = true;
   }
 
   if (caps.sxtwl.available) {
-    const sx = runPythonScript('sxtwl_read.py', ['range', from, to]).data;
-    if (sx.length !== dates.length) throw new Error('sxtwl output length mismatch');
-    dateSX = new Map(sx.map((x) => [x.date, x]));
+    const missingSx = dates.filter((d) => SXTWL_DAY_CACHE.get(d) === undefined);
+    if (missingSx.length > 0) {
+      const sx = runPythonScript('sxtwl_read.py', ['range', missingSx[0], missingSx[missingSx.length - 1]]).data;
+      for (const item of sx) SXTWL_DAY_CACHE.set(item.date, item);
+    }
+    for (const d of dates) {
+      const hit = SXTWL_DAY_CACHE.get(d);
+      if (!hit) throw new Error('sxtwl cache miss for ' + d);
+      dateSX.set(d, hit);
+    }
     sxtwlUsed = true;
   }
 
@@ -505,6 +525,8 @@ function rangeReport({ from, to, event = 'wedding', natal = {}, max = 30, includ
 function compareSolarTerms(year) {
   const yr = Number(year);
   if (!Number.isSafeInteger(yr) || yr < 1900 || yr > 2100) throw new Error('Year must be 1900..2100');
+  const cached = TERMS_CACHE.get(String(yr));
+  if (cached) return cached;
   const caps = getRuntimeCapabilities();
   if (!caps.sxtwl.available) {
     return { available: false, year: yr, note: 'sxtwl not installed; cannot run independent astronomical solar-term comparison.' };
@@ -550,7 +572,7 @@ function compareSolarTerms(year) {
     }
   }
 
-  return {
+  return TERMS_CACHE.set(String(yr), {
     available: true,
     year: yr,
     expectedCount: 24,
@@ -558,6 +580,14 @@ function compareSolarTerms(year) {
     maxAbsSeconds,
     maxDeltaTerm,
     over5min,
+  });
+}
+
+function getCacheStats() {
+  return {
+    cnlunarDays: CNLUNAR_DAY_CACHE.stats(),
+    sxtwlDays: SXTWL_DAY_CACHE.stats(),
+    solarTerms: TERMS_CACHE.stats(),
   };
 }
 
@@ -565,6 +595,7 @@ module.exports = {
   rangeReport,
   evaluate,
   compareSolarTerms,
+  getCacheStats,
   holiday: getHoliday,
   nearestAdvanceWorkingDates,
   dateList,

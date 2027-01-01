@@ -276,7 +276,7 @@ function interpretOffline({ question, bazi = null, ziwei = null, almanac = null 
     suggestions = ['看感情與夫妻宮', '看今年流年與大運', '看整體命格優勢'];
   }
 
-  sections.push('\n---\n*本回覆由內建離線白話命理規則引擎即時依據你的真實排盤生成（零外部資料上傳）。若想進行更開放的深度對談，可於右上方「AI 模型設定」接上你的本機模型或 API Key。*');
+  sections.push('\n---\n*本解讀依真實八字與紫微排盤即時演算，僅供台灣傳統曆法與民俗文化自省參考。*');
 
   return {
     mode: 'offline-rules',
