@@ -116,7 +116,8 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
             { role: 'user', content: userPrompt },
           ],
           temperature: 0.72,
-          max_tokens: 2200,
+          max_tokens: 3200,
+          chat_template_kwargs: { enable_thinking: false },
           stream: false,
         }),
       });
@@ -125,9 +126,13 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
         throw new Error(`深度詳批引擎暫時無法連線（HTTP ${resp.status}：${errText.slice(0, 120)}）`);
       }
       const data = await resp.json();
-      let content = data.choices?.[0]?.message?.content || '';
-      // Strip optional reasoning/think tags if a reasoning model emits them
+      const msg = data.choices?.[0]?.message || {};
+      let content = String(msg.content || '').trim();
+      // Strip optional reasoning/think blocks if a reasoning model emits them
       content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!content && typeof msg.reasoning_content === 'string') {
+        content = msg.reasoning_content.trim();
+      }
       if (!content) throw new Error('深度詳批模型未回傳內容');
       return {
         engine: 'premium-ai',
