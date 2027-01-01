@@ -26,6 +26,7 @@ const TOPIC_PROMPTS = {
   love: { title: '感情與關係', question: '請解析我的感情互動模式與夫妻宮重點' },
   career: { title: '事業與轉折', question: '請分析我的事業發展方向與官祿宮特質' },
   wealth: { title: '財運與守成', question: '請看我的財運特質、理財風格與田宅庫位' },
+  elements: { title: '健康與作息', question: '請從五行能量分佈與紫微疾厄宮分析我的體質、壓力來源與作息建議' },
   timing: { title: '流年與大運', question: '請解讀我目前的大運與選定流年運勢重點' },
   overview: { title: '命格總覽', question: '請給我整體命格總覽與核心性格優勢' },
 };
@@ -71,6 +72,13 @@ const state = {
   chatBusy: false,
   llm: loadLlm(),
   adsense: null,
+  monetization: null,
+  synastryRelation: 'love',
+  synGenderA: 'female',
+  synGenderB: 'male',
+  synastry: null,
+  lastDeepReport: null,
+  lastSynDeepReport: null,
   cosmosBoost: 0,
 };
 
@@ -393,6 +401,7 @@ async function init() {
   renderBranchButtons('almDayBranches', state.almDaySet);
 
   document.getElementById('brandHomeBtn').addEventListener('click', () => showView('home'));
+  document.getElementById('navSynastryBtn').addEventListener('click', () => openSynastryView());
   document.getElementById('navDivinationBtn').addEventListener('click', () => showView('divination'));
   document.getElementById('navAlmanacBtn').addEventListener('click', () => showView('almanac'));
   document.getElementById('navMyChartBtn').addEventListener('click', () => showView('reading'));
@@ -410,6 +419,10 @@ async function init() {
     if (topic === 'almanac') {
       showView('almanac');
       if (!state.almanacReport) runAlmanacSearch();
+      return;
+    }
+    if (topic === 'synastry') {
+      openSynastryView();
       return;
     }
     state.selectedTopic = topic;
@@ -482,6 +495,8 @@ async function init() {
   });
   document.getElementById('drawLotBtn').addEventListener('click', runDrawLot);
 
+  initSynastryBindings();
+  initDeepUnlockBindings();
   initLocalAiBindings();
 
   try {
@@ -489,11 +504,17 @@ async function init() {
     state.publicMode = Boolean(st.publicMode);
     state.cities = st.cities || {};
     state.adsense = st.adsense || null;
+    state.monetization = st.monetization || null;
 
-    const citySel = document.getElementById('birthCity');
-    citySel.innerHTML = Object.entries(state.cities)
+    const cityOptionsHtml = Object.entries(state.cities)
       .map(([k, v]) => `<option value="${esc(k)}">${esc(v.name)} (${v.longitude}°E)</option>`)
       .join('');
+    const citySel = document.getElementById('birthCity');
+    citySel.innerHTML = cityOptionsHtml;
+    const synCityA = document.getElementById('synCityA');
+    const synCityB = document.getElementById('synCityB');
+    if (synCityA) synCityA.innerHTML = cityOptionsHtml;
+    if (synCityB) synCityB.innerHTML = cityOptionsHtml;
     citySel.addEventListener('change', () => {
       const c = state.cities[citySel.value];
       if (c) {
@@ -515,12 +536,15 @@ async function init() {
       document.getElementById('localAiWrap').classList.remove('hidden');
     }
     initAdSense(state.adsense);
+    applyMonetizationConfig(state.monetization);
 
     if (window.location.hash === '#almanac') {
       showView('almanac');
       runAlmanacSearch();
     } else if (window.location.hash === '#lot') {
       showView('divination');
+    } else if (window.location.hash === '#synastry') {
+      openSynastryView();
     }
   } catch {
     document.getElementById('telemetryEngine').textContent = 'OFFLINE';
@@ -1192,6 +1216,414 @@ async function runDrawLot() {
     btn.disabled = false;
     btn.textContent = '啟動六爻起卦';
   }
+}
+
+/* ==================== Synastry (Two-Person Compatibility) ==================== */
+
+function openSynastryView() {
+  if (state.bazi) {
+    document.getElementById('synDateA').value = document.getElementById('birthDate').value;
+    document.getElementById('synTimeA').value = document.getElementById('birthTime').value;
+    const bc = document.getElementById('birthCity').value;
+    if (bc) document.getElementById('synCityA').value = bc;
+    state.synGenderA = state.gender;
+    document.querySelectorAll('#synGenderA .segment-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.g === state.synGenderA);
+    });
+  }
+  showView('synastry');
+}
+
+function initSynastryBindings() {
+  document.getElementById('synRelationStrip').addEventListener('click', (e) => {
+    const chip = e.target.closest('.event-chip');
+    if (!chip) return;
+    state.synastryRelation = chip.dataset.rel;
+    document.querySelectorAll('#synRelationStrip .event-chip').forEach((c) => c.classList.toggle('active', c === chip));
+  });
+
+  document.getElementById('synGenderA').addEventListener('click', (e) => {
+    const btn = e.target.closest('.segment-btn');
+    if (!btn) return;
+    state.synGenderA = btn.dataset.g;
+    document.querySelectorAll('#synGenderA .segment-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  });
+
+  document.getElementById('synGenderB').addEventListener('click', (e) => {
+    const btn = e.target.closest('.segment-btn');
+    if (!btn) return;
+    state.synGenderB = btn.dataset.g;
+    document.querySelectorAll('#synGenderB .segment-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  });
+
+  document.getElementById('synastryForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await runSynastry();
+  });
+}
+
+async function runSynastry() {
+  const btn = document.getElementById('synSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = '交叉演算雙方八字與紫微星軌…';
+  pulseCosmos(1.8);
+  try {
+    const res = await api('/api/synastry', {
+      method: 'POST',
+      body: JSON.stringify({
+        relationType: state.synastryRelation,
+        personA: {
+          name: document.getElementById('synNameA').value.trim(),
+          date: document.getElementById('synDateA').value,
+          time: document.getElementById('synTimeA').value,
+          city: document.getElementById('synCityA').value || 'taipei',
+          gender: state.synGenderA,
+        },
+        personB: {
+          name: document.getElementById('synNameB').value.trim(),
+          date: document.getElementById('synDateB').value,
+          time: document.getElementById('synTimeB').value,
+          city: document.getElementById('synCityB').value || 'taipei',
+          gender: state.synGenderB,
+        },
+      }),
+    });
+    state.synastry = res.data;
+    renderSynastryResult(res.data);
+  } catch (err) {
+    alert(`雙人合盤失敗：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '啟動雙人八字＋紫微合盤';
+  }
+}
+
+function renderSynastryResult(s) {
+  const card = document.getElementById('synastryResultCard');
+  const unlock = document.getElementById('deepUnlockCardSynastry');
+  card.classList.remove('hidden');
+  unlock.classList.remove('hidden');
+
+  const toneBadge = (tone, label) => {
+    const cls = tone === 'positive' ? 'status-ok' : tone === 'tension' ? 'status-clash' : 'status-warn';
+    return `<span class="day-status ${cls}">${esc(label)}</span>`;
+  };
+
+  card.innerHTML = `
+    <div class="score-hero">
+      <div>
+        <div class="mono" style="font-size:11px;color:var(--cyan);margin-bottom:4px;">SYNASTRY // ${esc(s.relationLabel)}</div>
+        <div style="font-size:19px;font-weight:600;color:#ffffff;">${esc(s.tier)}</div>
+        <div class="quiet-note" style="margin-top:4px;">${esc(s.headline)}</div>
+      </div>
+      <div class="score-number tabular">${s.score}<span class="score-denom">/100</span></div>
+    </div>
+
+    <div class="synastry-pair-row">
+      <div class="synastry-mini-card">
+        <div class="mono" style="color:var(--cyan);font-size:11px;">PERSON A · ${esc(s.personA.label)}</div>
+        <div style="font-size:16px;font-weight:600;color:#ffffff;margin:4px 0;">${esc(s.personA.dayMaster)}日主（屬${esc(s.personA.zodiac)}）</div>
+        <div class="mono" style="color:var(--ink-soft);font-size:12px;">${esc(s.personA.pillars.year)} ${esc(s.personA.pillars.month)} ${esc(s.personA.pillars.day)} ${esc(s.personA.pillars.hour)}</div>
+        <div style="color:var(--ink-soft);margin-top:4px;">命宮：${esc(s.personA.mingStars.join('、') || '空宮')} ｜ 夫妻：${esc(s.personA.spouseStars.join('、') || '空宮')}</div>
+      </div>
+      <div class="synastry-mini-card">
+        <div class="mono" style="color:var(--jade);font-size:11px;">PERSON B · ${esc(s.personB.label)}</div>
+        <div style="font-size:16px;font-weight:600;color:#ffffff;margin:4px 0;">${esc(s.personB.dayMaster)}日主（屬${esc(s.personB.zodiac)}）</div>
+        <div class="mono" style="color:var(--ink-soft);font-size:12px;">${esc(s.personB.pillars.year)} ${esc(s.personB.pillars.month)} ${esc(s.personB.pillars.day)} ${esc(s.personB.pillars.hour)}</div>
+        <div style="color:var(--ink-soft);margin-top:4px;">命宮：${esc(s.personB.mingStars.join('、') || '空宮')} ｜ 夫妻：${esc(s.personB.spouseStars.join('、') || '空宮')}</div>
+      </div>
+    </div>
+
+    <div class="synastry-breakdown">
+      <div class="synastry-item">
+        <div class="synastry-item-head">
+          <strong style="color:#ffffff;">日主核心磁場</strong>
+          ${toneBadge(s.analysis.dayMaster.delta >= 6 ? 'positive' : s.analysis.dayMaster.delta < 0 ? 'tension' : 'neutral', s.analysis.dayMaster.relation)}
+        </div>
+        <div>${esc(s.analysis.dayMaster.note)}</div>
+      </div>
+      <div class="synastry-item">
+        <div class="synastry-item-head">
+          <strong style="color:#ffffff;">${esc(s.analysis.dayBranch.label)}</strong>
+          ${toneBadge(s.analysis.dayBranch.tone, s.analysis.dayBranch.type)}
+        </div>
+        <div>${esc(s.analysis.dayBranch.note)}</div>
+      </div>
+      <div class="synastry-item">
+        <div class="synastry-item-head">
+          <strong style="color:#ffffff;">${esc(s.analysis.yearBranch.label)}</strong>
+          ${toneBadge(s.analysis.yearBranch.tone, s.analysis.yearBranch.type)}
+        </div>
+        <div>${esc(s.analysis.yearBranch.note)}</div>
+      </div>
+      <div class="synastry-item">
+        <div class="synastry-item-head">
+          <strong style="color:#ffffff;">五行能量互補</strong>
+          <span class="day-status status-ok">${esc(s.analysis.elements.bestComplement ? `補「${s.analysis.elements.bestComplement}」` : '同頻')}</span>
+        </div>
+        <div>${esc(s.analysis.elements.note)}</div>
+      </div>
+      <div class="verdict-note" style="border-color:rgba(255,197,51,0.3);color:#ffe399;">
+        <strong>實話避雷提醒：</strong>${esc(s.analysis.frictionTip)}
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button type="button" class="btn-outline" id="downloadSynCardBtn">下載雙人合盤圖卡</button>
+      <button type="button" class="btn-outline" id="copySynSummaryBtn">複製合盤摘要</button>
+    </div>
+    <p class="quiet-note">${esc(s.caveat)}</p>
+  `;
+
+  card.querySelector('#downloadSynCardBtn').addEventListener('click', downloadSynastryShareCard);
+  card.querySelector('#copySynSummaryBtn').addEventListener('click', copySynastrySummary);
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function downloadSynastryShareCard() {
+  const s = state.synastry;
+  if (!s) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#06070A';
+  ctx.fillRect(0, 0, 1080, 1350);
+
+  // Dual overlapping orbital rings
+  ctx.strokeStyle = 'rgba(87, 193, 255, 0.22)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(430, 380, 190, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(89, 212, 153, 0.22)';
+  ctx.beginPath();
+  ctx.arc(650, 380, 190, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(52, 52, 976, 1246);
+
+  ctx.fillStyle = '#57C1FF';
+  ctx.beginPath();
+  ctx.arc(110, 126, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '600 30px "Space Grotesk", "Noto Sans TC", sans-serif';
+  ctx.fillText('歲時星曆 · SYNASTRY', 136, 136);
+  ctx.fillStyle = '#59D499';
+  ctx.font = '500 24px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(s.relationLabel, 972, 136);
+  ctx.textAlign = 'left';
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '600 132px "IBM Plex Mono", monospace';
+  ctx.fillText(`${s.score}`, 540, 415);
+  ctx.fillStyle = '#57C1FF';
+  ctx.font = '600 38px "Noto Sans TC", sans-serif';
+  ctx.fillText(s.tier, 540, 480);
+
+  ctx.fillStyle = '#DDE3EE';
+  ctx.font = '500 28px "Noto Sans TC", sans-serif';
+  ctx.fillText(s.headline, 540, 560);
+  ctx.textAlign = 'left';
+
+  // Two person panels (NO birth dates!)
+  const drawPerson = (x, label, p, accent) => {
+    ctx.fillStyle = '#0E1014';
+    ctx.fillRect(x, 630, 424, 240);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, 630, 424, 240);
+    ctx.fillStyle = accent;
+    ctx.font = '500 20px "IBM Plex Mono", monospace';
+    ctx.fillText(label, x + 28, 676);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '600 40px "Noto Serif TC", Georgia, serif';
+    ctx.fillText(`${p.dayMaster}日主 · 屬${p.zodiac}`, x + 28, 738);
+    ctx.fillStyle = '#AEB5C2';
+    ctx.font = '400 24px "Noto Sans TC", sans-serif';
+    ctx.fillText(`命宮：${p.mingStars.join('、') || '空宮'}`, x + 28, 792);
+    ctx.fillText(`夫妻：${p.spouseStars.join('、') || '空宮'}`, x + 28, 834);
+  };
+  drawPerson(100, `PERSON A // ${s.personA.label}`, s.personA, '#57C1FF');
+  drawPerson(556, `PERSON B // ${s.personB.label}`, s.personB, '#59D499');
+
+  // Key signals
+  ctx.fillStyle = '#727987';
+  ctx.font = '500 20px "IBM Plex Mono", monospace';
+  ctx.fillText('RESONANCE SIGNALS', 100, 940);
+  const bullets = [
+    `日主互動：${s.analysis.dayMaster.relation}`,
+    `配偶宮（日支）：${s.analysis.dayBranch.type} ｜ 生肖年支：${s.analysis.yearBranch.type}`,
+    `五行互補：${s.analysis.elements.bestComplement ? `能量互補「${s.analysis.elements.bestComplement}」` : '步調同頻穩定'}`,
+  ];
+  ctx.fillStyle = '#DDE3EE';
+  ctx.font = '400 26px "Noto Sans TC", sans-serif';
+  bullets.forEach((line, idx) => {
+    ctx.fillText(`• ${line}`, 100, 994 + idx * 46);
+  });
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.moveTo(100, 1146);
+  ctx.lineTo(980, 1146);
+  ctx.stroke();
+
+  ctx.fillStyle = '#727987';
+  ctx.font = '400 22px "Noto Sans TC", sans-serif';
+  ctx.fillText('已自動隱去雙方出生年月日時，保護個人隱私。', 100, 1198);
+  ctx.fillStyle = '#57C1FF';
+  ctx.font = '500 24px "IBM Plex Mono", monospace';
+  ctx.fillText('fortune.sunchiang.eu.cc/#synastry', 100, 1244);
+
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `astrolabe-synastry-${s.score}.png`;
+  a.click();
+}
+
+async function copySynastrySummary() {
+  const s = state.synastry;
+  if (!s) return;
+  const text = [
+    `【歲時星曆雙人合盤｜${s.relationLabel}】`,
+    `契合指數：${s.score} / 100（${s.tier}）`,
+    `組合：${s.personA.label}（${s.personA.dayMaster}日主）× ${s.personB.label}（${s.personB.dayMaster}日主）`,
+    `核心磁場：${s.analysis.dayMaster.relation}｜配偶宮 ${s.analysis.dayBranch.type}｜生肖 ${s.analysis.yearBranch.type}`,
+    `— 來測測我們的星盤契合度：https://fortune.sunchiang.eu.cc/#synastry`,
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    const btn = document.getElementById('copySynSummaryBtn');
+    const old = btn.textContent;
+    btn.textContent = '已複製摘要';
+    setTimeout(() => { btn.textContent = old; }, 1600);
+  } catch {
+    alert(text);
+  }
+}
+
+/* ==================== One-Time Deep AI Report Unlock ==================== */
+
+function applyMonetizationConfig(m) {
+  if (!m) return;
+  const priceText = m.paymentPriceLabel || 'NT$99 單次解鎖 · 免訂閱';
+  const rp = document.getElementById('readingPriceLabel');
+  const sp = document.getElementById('synPriceLabel');
+  if (rp) rp.textContent = priceText;
+  if (sp) sp.textContent = priceText;
+
+  if (m.paymentCheckoutUrl) {
+    ['readingCheckoutLink', 'synCheckoutLink'].forEach((id) => {
+      const a = document.getElementById(id);
+      if (a) {
+        a.href = m.paymentCheckoutUrl;
+        a.classList.remove('hidden');
+      }
+    });
+  }
+}
+
+function downloadMarkdownFile(filename, content) {
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function initDeepUnlockBindings() {
+  const wire = ({ kind, formId, codeId, qId, btnId, statusId, outId, dlId }) => {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById(codeId).value.trim();
+      const userQuestion = document.getElementById(qId).value.trim();
+      const btn = document.getElementById(btnId);
+      const status = document.getElementById(statusId);
+      const out = document.getElementById(outId);
+      const dlBtn = document.getElementById(dlId);
+
+      if (!code) {
+        status.textContent = '請先輸入解鎖碼。';
+        return;
+      }
+
+      btn.disabled = true;
+      const oldText = btn.textContent;
+      btn.textContent = 'AI 深度詳批生成中…';
+      status.textContent = '正在連線專屬大模型深度推演（約需 15–45 秒，請勿關閉視窗）…';
+      pulseCosmos(1.6);
+
+      try {
+        const payload =
+          kind === 'synastry'
+            ? { unlockCode: code, synastry: state.synastry, userQuestion }
+            : { unlockCode: code, bazi: state.bazi, ziwei: state.ziwei, topic: state.selectedTopic, userQuestion };
+
+        const res = await api('/api/report/deep', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+
+        out.innerHTML = renderMarkdown(res.report);
+        out.classList.remove('hidden');
+        dlBtn.classList.remove('hidden');
+        if (kind === 'synastry') state.lastSynDeepReport = res.report;
+        else state.lastDeepReport = res.report;
+
+        const engTag = res.engine === 'premium-ai' ? `專屬大模型（${res.model}）` : '完整規則詳批引擎';
+        status.textContent = `解鎖成功！已由 ${engTag} 生成報告（此碼剩餘次數：${res.remainingUses}）。`;
+        out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (err) {
+        status.textContent = `無法解鎖：${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    });
+
+    const dlBtn = document.getElementById(dlId);
+    if (dlBtn) {
+      dlBtn.addEventListener('click', () => {
+        const md = kind === 'synastry' ? state.lastSynDeepReport : state.lastDeepReport;
+        if (!md) return;
+        const name = kind === 'synastry' ? 'astrolabe-synastry-deep-report.md' : `astrolabe-deep-report-${state.targetYear}.md`;
+        downloadMarkdownFile(name, md);
+      });
+    }
+  };
+
+  wire({
+    kind: 'reading',
+    formId: 'readingUnlockForm',
+    codeId: 'readingUnlockCode',
+    qId: 'readingUnlockQuestion',
+    btnId: 'readingUnlockBtn',
+    statusId: 'readingUnlockStatus',
+    outId: 'readingDeepOutput',
+    dlId: 'readingDownloadDeepBtn',
+  });
+
+  wire({
+    kind: 'synastry',
+    formId: 'synUnlockForm',
+    codeId: 'synUnlockCode',
+    qId: 'synUnlockQuestion',
+    btnId: 'synUnlockBtn',
+    statusId: 'synUnlockStatus',
+    outId: 'synDeepOutput',
+    dlId: 'synDownloadDeepBtn',
+  });
 }
 
 /* ==================== Optional Local AI Settings ==================== */

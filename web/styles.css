@@ -400,10 +400,26 @@ a:hover {
 }
 
 .topic-title {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 16.5px;
   font-weight: 600;
   color: #ffffff;
+}
+
+.topic-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--cyan-soft);
+  border: 1px solid rgba(87, 193, 255, 0.42);
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
 }
 
 .topic-desc {
@@ -1199,6 +1215,187 @@ details.chart-drawer[open] summary::after {
   border-color: rgba(89, 212, 153, 0.35);
 }
 
+/* ==================== Synastry & Premium Deep Report ==================== */
+
+.synastry-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.person-box {
+  padding: 16px 14px 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+
+.person-box-head {
+  font-size: 11px;
+  color: var(--cyan);
+  letter-spacing: 0.05em;
+  margin-bottom: 12px;
+}
+
+.score-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(circle at 85% 50%, rgba(87, 193, 255, 0.14), var(--surface-2) 70%);
+  border: 1px solid rgba(87, 193, 255, 0.35);
+  margin-bottom: 16px;
+}
+
+.score-number {
+  font-family: var(--font-mono);
+  font-size: 42px;
+  font-weight: 600;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.score-denom {
+  font-size: 14px;
+  color: var(--ink-muted);
+  margin-left: 2px;
+}
+
+.synastry-pair-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.synastry-mini-card {
+  padding: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+
+.synastry-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.synastry-item {
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  color: #dde3ee;
+}
+
+.synastry-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.premium-card {
+  margin-top: 22px;
+  padding: 20px 18px;
+  background: linear-gradient(180deg, rgba(87, 193, 255, 0.06) 0%, rgba(14, 16, 20, 0.94) 55%);
+  border: 1px solid rgba(87, 193, 255, 0.34);
+  border-radius: var(--radius-md);
+}
+
+.premium-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.premium-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+
+.premium-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.premium-price {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--amber-soft);
+  border: 1px solid rgba(255, 197, 51, 0.32);
+  color: var(--amber);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.premium-desc {
+  margin: 12px 0 10px;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.premium-chapters {
+  margin: 0 0 16px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: #dde3ee;
+  display: grid;
+  gap: 4px;
+}
+
+.unlock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.unlock-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.unlock-row input {
+  flex: 1;
+  min-width: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.unlock-submit {
+  width: auto !important;
+  margin-top: 0 !important;
+  min-height: 44px !important;
+  padding: 0 20px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.deep-report-box {
+  margin-top: 18px;
+  padding: 18px 16px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+}
+
 /* ==================== Ad Slot, Local AI & Footer ==================== */
 
 .sponsor-slot {
@@ -1278,5 +1475,14 @@ details.chart-drawer[open] summary::after {
   .orbital-svg {
     width: 100px;
     height: 100px;
+  }
+  .synastry-pair-row {
+    grid-template-columns: 1fr;
+  }
+  .unlock-row {
+    flex-direction: column;
+  }
+  .unlock-submit {
+    width: 100% !important;
   }
 }

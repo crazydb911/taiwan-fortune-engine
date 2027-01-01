@@ -15,6 +15,8 @@ const { getDayHours } = require('../src/hours.cjs');
 const { calculateBazi } = require('../src/bazi.cjs');
 const { natalChart } = require('../src/ziwei.cjs');
 const { interpretOffline } = require('../src/interpreter.cjs');
+const { calculateSynastry } = require('../src/synastry.cjs');
+const { issueCode } = require('../src/unlock.cjs');
 const { startServer } = require('../src/server.cjs');
 
 const SYNTHETIC_NATAL = {
@@ -193,11 +195,24 @@ async function runAll() {
         return;
       }
       if (req.url === '/v1/chat/completions') {
-        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-        res.write('data: {"choices":[{"delta":{"content":"你的命盤"}}]}\n\n');
-        res.write('data: {"choices":[{"delta":{"content":"格局沉穩。"}}]}\n\n');
-        res.write('data: [DONE]\n\n');
-        res.end();
+        let raw = '';
+        req.on('data', (c) => { raw += c; });
+        req.on('end', () => {
+          let parsed = {};
+          try { parsed = JSON.parse(raw || '{}'); } catch { /* ignore */ }
+          if (parsed.stream === false) {
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({
+              choices: [{ message: { content: '<think>reasoning</think>### 一、本命核心格局\n這是一份由伺服器端受控大模型生成的深度詳批報告。' } }],
+            }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+          res.write('data: {"choices":[{"delta":{"content":"你的命盤"}}]}\n\n');
+          res.write('data: {"choices":[{"delta":{"content":"格局沉穩。"}}]}\n\n');
+          res.write('data: [DONE]\n\n');
+          res.end();
+        });
         return;
       }
       res.writeHead(404);
@@ -211,8 +226,34 @@ async function runAll() {
       assert.equal(statusRes.status, 200);
       const statusJson = await statusRes.json();
       assert.equal(statusJson.ok, true);
-      assert.equal(statusJson.version, '3.0.0');
-      assert.ok(statusJson.cache && statusJson.concurrency);
+      assert.equal(statusJson.version, '4.0.0');
+      assert.ok(statusJson.cache && statusJson.concurrency && statusJson.monetization);
+
+      // AdSense / SEO crawler routes
+      const adsRes = await fetch(`${url}/ads.txt`);
+      assert.equal(adsRes.status, 200);
+      const robotsRes = await fetch(`${url}/robots.txt`);
+      assert.equal(robotsRes.status, 200);
+      assert.ok((await robotsRes.text()).includes('Sitemap:'));
+      const sitemapRes = await fetch(`${url}/sitemap.xml`);
+      assert.equal(sitemapRes.status, 200);
+      assert.ok((await sitemapRes.text()).includes('<urlset'));
+
+      // Two-person Synastry API
+      const synRes = await fetch(`${url}/api/synastry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          relationType: 'love',
+          personA: { name: '小明', date: '2000-08-16', time: '04:30', city: 'taipei', gender: 'female' },
+          personB: { name: '小華', date: '1999-11-22', time: '14:00', city: 'taichung', gender: 'male' },
+        }),
+      });
+      assert.equal(synRes.status, 200);
+      const synJson = await synRes.json();
+      assert.equal(synJson.ok, true);
+      assert.ok(synJson.data.score >= 42 && synJson.data.score <= 96);
+      assert.ok(synJson.data.personA.dayMaster && synJson.data.personB.dayMaster);
 
       // Zero-friction Daily Lot divination endpoint
       const lotRes = await fetch(`${url}/api/divination/draw`, {
@@ -322,11 +363,29 @@ async function runAll() {
       await new Promise((r) => mockLlm.close(r));
     }
 
-    // Public hardened mode must block server-side LLM SSRF proxy while keeping offline chat working
+    // Public hardened mode must block client-supplied LLM SSRF proxy while supporting controlled one-time deep report unlock
+    const mockPremium = http.createServer((req, res) => {
+      if (req.url === '/v1/chat/completions') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          choices: [{ message: { content: '<think>hidden</think>### 一、專屬詳批\n已通過伺服器端受控解鎖碼驗證。' } }],
+        }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((r) => mockPremium.listen(0, '127.0.0.1', r));
+    const prevUrl = process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;
+    const prevModel = process.env.TAIWAN_FORTUNE_PREMIUM_LLM_MODEL;
+    process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL = `http://127.0.0.1:${mockPremium.address().port}/v1`;
+    process.env.TAIWAN_FORTUNE_PREMIUM_LLM_MODEL = 'mock-omlx-qwen';
+
     const pub = await startServer({ host: '127.0.0.1', port: 0, publicMode: true });
     try {
       const pubStatus = await (await fetch(`${pub.url}/api/status`)).json();
       assert.equal(pubStatus.publicMode, true);
+      assert.equal(pubStatus.monetization.premiumAiConfigured, true);
       const blockedModels = await fetch(`${pub.url}/api/chat/models`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -345,14 +404,52 @@ async function runAll() {
         body: JSON.stringify({ mode: 'offline', messages: [{ role: 'user', content: '整體命格' }] }),
       });
       assert.equal(okOffline.status, 200);
+
+      // Deep report must reject invalid unlock code with 403
+      const badUnlock = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlockCode: 'STAR-FAKE-0000', synastry: { score: 80 } }),
+      });
+      assert.equal(badUnlock.status, 403);
+
+      // Single-use unlock code works once and strips <think> tags, then rejects reuse
+      const issued = issueCode({ uses: 1, label: 'acceptance-test', expiresDays: 1 });
+      const synSample = await calculateSynastry({
+        personA: { date: '2000-08-16', time: '04:30', gender: 'female' },
+        personB: { date: '1999-11-22', time: '14:00', gender: 'male' },
+      });
+      const okDeep = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlockCode: issued.code, synastry: synSample }),
+      });
+      assert.equal(okDeep.status, 200);
+      const okDeepJson = await okDeep.json();
+      assert.equal(okDeepJson.engine, 'premium-ai');
+      assert.equal(okDeepJson.remainingUses, 0);
+      assert.ok(okDeepJson.report.includes('專屬詳批'));
+      assert.ok(!okDeepJson.report.includes('<think>'));
+
+      const reuseDeep = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlockCode: issued.code, synastry: synSample }),
+      });
+      assert.equal(reuseDeep.status, 403);
     } finally {
+      if (prevUrl === undefined) delete process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;
+      else process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL = prevUrl;
+      if (prevModel === undefined) delete process.env.TAIWAN_FORTUNE_PREMIUM_LLM_MODEL;
+      else process.env.TAIWAN_FORTUNE_PREMIUM_LLM_MODEL = prevModel;
       await new Promise((r) => pub.server.close(r));
+      await new Promise((r) => mockPremium.close(r));
     }
   });
 
   const failures = results.filter((r) => !r.ok);
   const summary = {
-    suite: 'taiwan-fortune-engine acceptance v2.0.0',
+    suite: 'taiwan-fortune-engine acceptance v4.0.0',
     platform: caps.platform,
     verificationMode:
       caps.cnlunar.available && caps.sxtwl.available

@@ -18,6 +18,9 @@ const { natalChart, TIME_INDEX_LABELS } = require('./ziwei.cjs');
 const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
+const { calculateSynastry } = require('./synastry.cjs');
+const { validateAndConsumeCode } = require('./unlock.cjs');
+const { generateDeepReport, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
 const HEAVY_WORK_GATE = new Semaphore(2, 24);
@@ -45,6 +48,17 @@ function sendJson(res, statusCode, payload) {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': body.length,
     'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-8', cacheControl = 'public, max-age=600') {
+  const body = Buffer.from(String(text || ''), 'utf8');
+  res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
+    'Content-Type': contentType,
+    'Content-Length': body.length,
+    'Cache-Control': cacheControl,
   });
   res.end(body);
 }
@@ -297,13 +311,46 @@ function createAppServer({ publicMode = false } = {}) {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/ads.txt') {
+        const clientId = String(process.env.ADSENSE_CLIENT_ID || '').trim();
+        const pubId = clientId.replace(/^ca-/, '');
+        const text = pubId
+          ? `google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`
+          : '# AdSense publisher ID not yet configured (set ADSENSE_CLIENT_ID in .env.fortune)\n';
+        sendText(res, 200, text, 'text/plain; charset=utf-8');
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/robots.txt') {
+        const base = String(process.env.TAIWAN_FORTUNE_PUBLIC_URL || 'https://fortune.sunchiang.eu.cc').replace(/\/+$/, '');
+        sendText(res, 200, `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n`, 'text/plain; charset=utf-8');
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/sitemap.xml') {
+        const base = String(process.env.TAIWAN_FORTUNE_PUBLIC_URL || 'https://fortune.sunchiang.eu.cc').replace(/\/+$/, '');
+        const today = new Date().toISOString().slice(0, 10);
+        const xml = [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+          `  <url><loc>${base}/</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+          `  <url><loc>${base}/privacy</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
+          `  <url><loc>${base}/terms</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
+          '</urlset>',
+          '',
+        ].join('\n');
+        sendText(res, 200, xml, 'application/xml; charset=utf-8');
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/status') {
         const caps = getRuntimeCapabilities();
         const lineCfg = getLineConfig();
+        const premiumCfg = getPremiumLlmConfig();
         sendJson(res, 200, {
           ok: true,
           name: 'taiwan-fortune-engine',
-          version: '3.0.0',
+          version: '4.0.0',
           publicMode: isPublic,
           platform: caps.platform,
           nodeVersion: caps.nodeVersion,
@@ -331,11 +378,64 @@ function createAppServer({ publicMode = false } = {}) {
             clientId: String(process.env.ADSENSE_CLIENT_ID || '').trim() || null,
             slotId: String(process.env.ADSENSE_SLOT_ID || '').trim() || null,
           },
+          monetization: {
+            paymentCheckoutUrl: String(process.env.PAYMENT_CHECKOUT_URL || '').trim() || null,
+            paymentPriceLabel: String(process.env.PAYMENT_PRICE_LABEL || 'NT$99 單次解鎖 · 免訂閱').trim(),
+            premiumAiConfigured: premiumCfg.configured,
+            premiumAiQueue: PREMIUM_AI_GATE.stats(),
+          },
           llmEnvConfigured: isPublic ? false : Boolean(process.env.TAIWAN_FORTUNE_LLM_URL),
           llmEnvModel: isPublic ? null : process.env.TAIWAN_FORTUNE_LLM_MODEL || null,
           events: EVENT_META,
           cities: TAIWAN_CITIES,
           timeIndexLabels: TIME_INDEX_LABELS,
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/synastry') {
+        const body = await readJsonBody(req);
+        const release = await HEAVY_WORK_GATE.acquire();
+        try {
+          const data = await calculateSynastry({
+            personA: body.personA,
+            personB: body.personB,
+            relationType: body.relationType || 'love',
+          });
+          sendJson(res, 200, { ok: true, data });
+        } finally {
+          release();
+        }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/report/deep') {
+        const body = await readJsonBody(req);
+        const precheck = validateAndConsumeCode(body.unlockCode, { consume: false });
+        if (!precheck.valid) {
+          sendJson(res, 403, { ok: false, error: precheck.error });
+          return;
+        }
+        if (!body.synastry && !body.bazi && !body.ziwei) {
+          sendJson(res, 400, { ok: false, error: '請先完成星盤排盤或雙人合盤，再使用解鎖碼生成深度詳批' });
+          return;
+        }
+        const generated = await generateDeepReport({
+          bazi: body.bazi || null,
+          ziwei: body.ziwei || null,
+          synastry: body.synastry || null,
+          topic: String(body.topic || 'overview').slice(0, 40),
+          userQuestion: String(body.userQuestion || '').slice(0, 300),
+        });
+        const consumed = validateAndConsumeCode(body.unlockCode, { consume: true });
+        if (!consumed.valid) {
+          sendJson(res, 403, { ok: false, error: consumed.error });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          ...generated,
+          remainingUses: consumed.remainingUses,
         });
         return;
       }
@@ -540,7 +640,7 @@ function startServer({ host = '127.0.0.1', port = 3888, publicMode = false } = {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`;
-      console.log(`Taiwan Fortune Engine Web UI v3.0.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
+      console.log(`Taiwan Fortune Engine Web UI v4.0.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
       console.log(
         isPublic
           ? 'Security mode: PUBLIC hardened (server-side LLM proxy disabled against SSRF, rate limiting active, stateless memory-only).'

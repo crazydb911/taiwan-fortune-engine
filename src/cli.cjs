@@ -18,6 +18,7 @@ const { natalChart } = require('./ziwei.cjs');
 const { saveRecord, readRecord, listRecords, readPrivateInputFile } = require('./storage.cjs');
 const { formatSearchText, formatBaziText, formatZiweiText, formatHoursText } = require('./formatter.cjs');
 const { startServer } = require('./server.cjs');
+const { issueCode, listCodes } = require('./unlock.cjs');
 
 const COMMANDS = [
   'status',
@@ -31,6 +32,8 @@ const COMMANDS = [
   'terms',
   'book-check',
   'web',
+  'codegen',
+  'codelist',
   'list',
   'read',
 ];
@@ -369,6 +372,15 @@ async function main(argvInput = process.argv.slice(2)) {
         )
       : { saved: false, reason: '--no-save' };
     result = { saved: stored, sourceId: x.sourceId, recordCount: reviews.length, comparisons: reviews };
+  } else if (cmd === 'codegen') {
+    result = issueCode({
+      tier: f.tier || 'deep-report',
+      uses: Number(f.uses || 1),
+      label: f.label || '',
+      expiresDays: Number(f['expires-days'] || 30),
+    });
+  } else if (cmd === 'codelist') {
+    result = { count: listCodes({ includeExhausted: true }).length, codes: listCodes({ includeExhausted: true }) };
   } else if (cmd === 'list') {
     result = listRecords(f.limit);
   } else if (cmd === 'read') {
