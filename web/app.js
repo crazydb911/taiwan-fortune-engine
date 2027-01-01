@@ -6,6 +6,22 @@ const BRANCHES = [
   { b: '申', z: '猴' }, { b: '酉', z: '雞' }, { b: '戌', z: '狗' }, { b: '亥', z: '豬' },
 ];
 
+const SHICHEN_NAMES = ['子時', '丑時', '寅時', '卯時', '辰時', '巳時', '午時', '未時', '申時', '酉時', '戌時', '亥時'];
+const HEXAGRAM_BITS = {
+  '01': [1, 1, 1, 1, 1, 1],
+  '02': [0, 0, 0, 0, 0, 0],
+  '11': [1, 1, 1, 0, 0, 0],
+  '14': [1, 1, 1, 1, 0, 1],
+  '15': [0, 0, 1, 0, 0, 0],
+  '24': [1, 0, 0, 0, 0, 0],
+  '31': [0, 0, 1, 1, 1, 0],
+  '39': [0, 0, 1, 0, 1, 0],
+  '42': [1, 0, 0, 0, 1, 1],
+  '49': [1, 0, 1, 1, 1, 0],
+  '50': [0, 1, 1, 1, 0, 1],
+  '63': [1, 0, 1, 0, 1, 0],
+};
+
 const TOPIC_PROMPTS = {
   love: { title: '感情與關係', question: '請解析我的感情互動模式與夫妻宮重點' },
   career: { title: '事業與轉折', question: '請分析我的事業發展方向與官祿宮特質' },
@@ -33,7 +49,7 @@ const EL_META = {
   water: { label: '水', color: 'var(--el-water)' },
 };
 
-const LLM_KEY = 'taiwan_fortune_llm_v3';
+const LLM_KEY = 'taiwan_fortune_llm_v35';
 
 const state = {
   publicMode: true,
@@ -55,7 +71,159 @@ const state = {
   chatBusy: false,
   llm: loadLlm(),
   adsense: null,
+  cosmosBoost: 0,
 };
+
+/* ==================== 60fps Interactive Astrolabe Canvas ==================== */
+
+function initCosmosCanvas() {
+  const canvas = document.getElementById('cosmosCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let w = 0;
+  let h = 0;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let mx = 0;
+  let my = 0;
+  let tmx = 0;
+  let tmy = 0;
+  let angle = 0;
+
+  const stars = Array.from({ length: 68 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: Math.random() * 1.3 + 0.35,
+    a: Math.random() * 0.55 + 0.15,
+    sp: Math.random() * 0.00018 + 0.00005,
+    hue: Math.random() > 0.72 ? '87,193,255' : Math.random() > 0.8 ? '89,212,153' : '244,246,250',
+  }));
+
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      tmx = (e.clientX / Math.max(1, w) - 0.5) * 26;
+      tmy = (e.clientY / Math.max(1, h) - 0.5) * 26;
+    },
+    { passive: true }
+  );
+
+  function frame() {
+    ctx.clearRect(0, 0, w, h);
+    mx += (tmx - mx) * 0.06;
+    my += (tmy - my) * 0.06;
+
+    // Subtle deep space zenith vignette
+    const grad = ctx.createRadialGradient(w * 0.5 + mx, h * 0.18 + my, 10, w * 0.5, h * 0.35, Math.max(w, h) * 0.85);
+    grad.addColorStop(0, 'rgba(87, 193, 255, 0.065)');
+    grad.addColorStop(0.45, 'rgba(14, 18, 28, 0.03)');
+    grad.addColorStop(1, 'rgba(6, 7, 10, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle precision orbital rings in background
+    const cx = w * 0.5 + mx * 0.6;
+    const cy = Math.min(h * 0.24, 210) + my * 0.6;
+    const baseR = Math.min(w * 0.65, 340);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(87, 193, 255, 0.08)';
+    ctx.setLineDash([2, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 12 earthly-branch degree ticks
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      const x1 = Math.cos(a) * (baseR - 5);
+      const y1 = Math.sin(a) * (baseR - 5);
+      const x2 = Math.cos(a) * (baseR + 5);
+      const y2 = Math.sin(a) * (baseR + 5);
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(87, 193, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Star particles
+    for (const s of stars) {
+      if (!reduced) {
+        s.y -= s.sp * (1 + state.cosmosBoost * 8);
+        if (s.y < -0.02) {
+          s.y = 1.02;
+          s.x = Math.random();
+        }
+      }
+      const px = s.x * w + mx * (s.r * 0.55);
+      const py = s.y * h + my * (s.r * 0.55);
+      ctx.fillStyle = `rgba(${s.hue}, ${s.a})`;
+      ctx.beginPath();
+      ctx.arc(px, py, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (!reduced) {
+      angle += 0.0007 + state.cosmosBoost * 0.018;
+      state.cosmosBoost *= 0.94;
+      requestAnimationFrame(frame);
+    }
+  }
+
+  frame();
+}
+
+function pulseCosmos(power = 1) {
+  state.cosmosBoost = Math.min(2.5, state.cosmosBoost + power);
+}
+
+/* ==================== Live Taipei Solar Telemetry Clock ==================== */
+
+function initSolarClock() {
+  function tick() {
+    const now = new Date();
+    const tpe = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+    const hh = String(tpe.getHours()).padStart(2, '0');
+    const mm = String(tpe.getMinutes()).padStart(2, '0');
+    const ss = String(tpe.getSeconds()).padStart(2, '0');
+    const timeStr = `${hh}:${mm}:${ss}`;
+    const shichenIdx = Math.floor(((tpe.getHours() + 1) % 24) / 2);
+    const shichen = SHICHEN_NAMES[shichenIdx];
+
+    const tc = document.getElementById('telemetryClock');
+    const hc = document.getElementById('heroClock');
+    const hs = document.getElementById('heroShichen');
+    if (tc) tc.textContent = `TPE ${timeStr} · ${shichen}`;
+    if (hc) hc.textContent = timeStr;
+    if (hs) hs.textContent = `臺北即時時辰｜${shichen}（均時差真太陽時就緒）`;
+  }
+  tick();
+  setInterval(tick, 1000);
+}
+
+/* ==================== Utilities ==================== */
 
 function loadLlm() {
   try {
@@ -69,9 +237,7 @@ function saveLlm(cfg) {
   state.llm = cfg;
   try {
     localStorage.setItem(LLM_KEY, JSON.stringify(cfg));
-  } catch {
-    // ignore
-  }
+  } catch { /* ignore */ }
 }
 
 function esc(s) {
@@ -139,10 +305,45 @@ async function api(url, opts = {}) {
 }
 
 function showView(viewId) {
+  pulseCosmos(0.9);
   document.querySelectorAll('.view').forEach((el) => {
     el.classList.toggle('active', el.id === `view-${viewId}`);
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function bindTitaniumSpotlight() {
+  document.querySelectorAll('.topic-row').forEach((row) => {
+    row.addEventListener('pointermove', (e) => {
+      const rect = row.getBoundingClientRect();
+      row.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      row.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    });
+  });
+}
+
+function scrambleText(el, finalText, delayMs = 0) {
+  const glyphs = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥';
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = finalText;
+    return;
+  }
+  setTimeout(() => {
+    let step = 0;
+    const total = 8;
+    const timer = setInterval(() => {
+      step++;
+      if (step >= total) {
+        el.textContent = finalText;
+        clearInterval(timer);
+        return;
+      }
+      el.textContent = finalText
+        .split('')
+        .map((ch, idx) => (step > total - 3 && idx === 0 ? ch : glyphs[Math.floor(Math.random() * glyphs.length)]))
+        .join('');
+    }, 34);
+  }, delayMs);
 }
 
 function initAdSense(cfg) {
@@ -185,10 +386,12 @@ function syncBranchButtons(containerId, targetSet) {
 /* ==================== Init ==================== */
 
 async function init() {
+  initCosmosCanvas();
+  initSolarClock();
+  bindTitaniumSpotlight();
   renderBranchButtons('almYearBranches', state.almYearSet);
   renderBranchButtons('almDayBranches', state.almDaySet);
 
-  // Navigation bindings
   document.getElementById('brandHomeBtn').addEventListener('click', () => showView('home'));
   document.getElementById('navDivinationBtn').addEventListener('click', () => showView('divination'));
   document.getElementById('navAlmanacBtn').addEventListener('click', () => showView('almanac'));
@@ -200,7 +403,6 @@ async function init() {
     btn.addEventListener('click', () => showView(btn.dataset.back));
   });
 
-  // Step 1 topic selection
   document.getElementById('topicList').addEventListener('click', (e) => {
     const row = e.target.closest('.topic-row');
     if (!row) return;
@@ -212,7 +414,7 @@ async function init() {
     }
     state.selectedTopic = topic;
     const meta = TOPIC_PROMPTS[topic] || TOPIC_PROMPTS.overview;
-    document.getElementById('birthStepHeading').textContent = `核對生辰，解讀${meta.title}`;
+    document.getElementById('birthStepHeading').textContent = `校準坐標 · ${meta.title}`;
     if (state.bazi && state.ziwei) {
       openReadingForTopic(topic);
     } else {
@@ -220,7 +422,6 @@ async function init() {
     }
   });
 
-  // Step 2 gender toggle & submit
   document.getElementById('genderSegment').addEventListener('click', (e) => {
     const btn = e.target.closest('.segment-btn');
     if (!btn) return;
@@ -235,7 +436,6 @@ async function init() {
     await computeProfileAndShowReading();
   });
 
-  // Step 3 reading actions
   document.getElementById('downloadCardBtn').addEventListener('click', downloadChartShareCard);
   document.getElementById('copySummaryBtn').addEventListener('click', copyTextSummary);
   document.getElementById('carryToAlmanacBtn').addEventListener('click', () => {
@@ -263,7 +463,6 @@ async function init() {
     askFollowup(q);
   });
 
-  // Almanac form
   document.getElementById('eventStrip').addEventListener('click', (e) => {
     const chip = e.target.closest('.event-chip');
     if (!chip) return;
@@ -275,7 +474,6 @@ async function init() {
     runAlmanacSearch();
   });
 
-  // Divination view
   document.getElementById('lotTopicStrip').addEventListener('click', (e) => {
     const chip = e.target.closest('.event-chip');
     if (!chip) return;
@@ -284,10 +482,8 @@ async function init() {
   });
   document.getElementById('drawLotBtn').addEventListener('click', runDrawLot);
 
-  // Local AI settings (only shown when !publicMode)
   initLocalAiBindings();
 
-  // Fetch status & populate cities
   try {
     const st = await api('/api/status');
     state.publicMode = Boolean(st.publicMode);
@@ -298,14 +494,22 @@ async function init() {
     citySel.innerHTML = Object.entries(state.cities)
       .map(([k, v]) => `<option value="${esc(k)}">${esc(v.name)} (${v.longitude}°E)</option>`)
       .join('');
+    citySel.addEventListener('change', () => {
+      const c = state.cities[citySel.value];
+      if (c) {
+        document.getElementById('cityCoordLabel').textContent = `${c.name} · 真太陽時經度`;
+        document.getElementById('cityCoordValue').textContent = `${c.longitude}°E`;
+      }
+    });
 
-    const modeNote =
+    const modeBadge =
       st.verificationMode === 'full-multi-engine'
-        ? '五引擎交叉驗證就緒'
+        ? '5-ENGINE VERIFIED'
         : st.verificationMode === 'dual-almanac-no-sxtwl'
-          ? '雙黃曆比對就緒'
-          : '本機單源演算就緒';
-    document.getElementById('engineModeNote').textContent = modeNote;
+          ? 'DUAL-ALMANAC READY'
+          : 'LOCAL ENGINE READY';
+    document.getElementById('telemetryEngine').textContent = modeBadge;
+    document.getElementById('engineModeNote').textContent = modeBadge;
 
     if (!state.publicMode) {
       document.getElementById('localAiWrap').classList.remove('hidden');
@@ -319,7 +523,7 @@ async function init() {
       showView('divination');
     }
   } catch {
-    document.getElementById('engineModeNote').textContent = '伺服器連線異常';
+    document.getElementById('telemetryEngine').textContent = 'OFFLINE';
   }
 }
 
@@ -328,7 +532,8 @@ async function init() {
 async function computeProfileAndShowReading() {
   const btn = document.getElementById('birthSubmitBtn');
   btn.disabled = true;
-  btn.textContent = '正在校正真太陽時並排盤…';
+  btn.textContent = '鎖定真太陽時與十二宮軌跡…';
+  pulseCosmos(1.8);
   try {
     const date = document.getElementById('birthDate').value;
     const time = document.getElementById('birthTime').value;
@@ -361,7 +566,7 @@ async function computeProfileAndShowReading() {
     alert(`排盤失敗：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = '展開我的命盤';
+    btn.textContent = '鎖定星軌並開盤';
   }
 }
 
@@ -374,7 +579,7 @@ async function openReadingForTopic(topic) {
 
   const meta = TOPIC_PROMPTS[topic] || TOPIC_PROMPTS.overview;
   document.getElementById('readingHeadline').textContent = `${state.bazi.dayMaster}日主 · ${meta.title}`;
-  document.getElementById('primaryReading').innerHTML = '<p class="quiet-note">整理排盤重點中…</p>';
+  document.getElementById('primaryReading').innerHTML = '<p class="quiet-note mono">DECODING CHART...</p>';
 
   try {
     const res = await api('/api/chat', {
@@ -412,24 +617,29 @@ function renderReadingShell() {
   `;
 
   const cols = [
-    ['年柱', b.pillars.year],
-    ['月柱', b.pillars.month],
-    ['日主', b.pillars.day],
-    ['時柱', b.pillars.hour],
+    ['YEAR', b.pillars.year, false],
+    ['MONTH', b.pillars.month, false],
+    ['DAY MASTER', b.pillars.day, true],
+    ['HOUR', b.pillars.hour, false],
   ];
-  document.getElementById('pillarsStrip').innerHTML = cols
+  const strip = document.getElementById('pillarsStrip');
+  strip.innerHTML = cols
     .map(
-      ([lbl, p]) => `
-      <div>
+      ([lbl, p, isDay], idx) => `
+      <div class="pillar-cell ${isDay ? 'is-day' : ''}">
         <div class="pillar-col-label">${lbl}</div>
-        <div class="pillar-col-gz">${esc(p.ganZhi)}</div>
+        <div class="pillar-col-gz" id="gz-col-${idx}">${esc(p.ganZhi)}</div>
         <div class="pillar-col-sub">${esc(p.tenGod || '元神')}</div>
       </div>
     `
     )
     .join('');
 
-  // Year switcher (2026 - 2030)
+  cols.forEach(([, p], idx) => {
+    const el = document.getElementById(`gz-col-${idx}`);
+    if (el) scrambleText(el, p.ganZhi, idx * 70);
+  });
+
   const baseYears = [2026, 2027, 2028, 2029, 2030];
   const bar = document.getElementById('yearBar');
   bar.innerHTML = baseYears
@@ -455,7 +665,7 @@ function renderFollowupSuggestions(list) {
       (q) => `
       <button type="button" class="prompt-item" data-q="${esc(q)}">
         <span>${esc(q)}</span>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
     `
     )
@@ -469,6 +679,7 @@ function renderFollowupSuggestions(list) {
 
 async function askFollowup(question) {
   state.chatBusy = true;
+  pulseCosmos(0.7);
   document.getElementById('followupSendBtn').disabled = true;
   const thread = document.getElementById('chatThread');
 
@@ -479,7 +690,7 @@ async function askFollowup(question) {
 
   const botDiv = document.createElement('div');
   botDiv.className = 'turn-assistant reading-prose';
-  botDiv.innerHTML = '<p class="quiet-note">推演回應中…</p>';
+  botDiv.innerHTML = '<p class="quiet-note mono">COMPUTING...</p>';
   thread.appendChild(botDiv);
   botDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
@@ -557,7 +768,7 @@ function renderZiweiDrawer() {
   const sf = new Set([sel.sanFangSiZheng.opposite, sel.sanFangSiZheng.trineA, sel.sanFangSiZheng.trineB]);
 
   body.innerHTML = `
-    <p class="quiet-note" style="margin:0 0 12px;">點擊任一宮位，將以深松綠標示其三方四正並檢視星曜明細。</p>
+    <p class="quiet-note" style="margin:0 0 12px;">點擊任一宮位：青色框為本宮，翡翠綠框自動鎖定三方四正。</p>
     <div class="ziwei-grid">
       ${palaces
         .map((p) => {
@@ -570,7 +781,7 @@ function renderZiweiDrawer() {
               <div>${stars || '<span class="quiet-note" style="margin:0;">空宮</span>'}</div>
               <div class="palace-foot">
                 <strong>${esc(p.name)}${p.isBodyPalace ? '・身' : ''}</strong>
-                <span class="tabular">${esc(p.heavenlyStem)}${esc(p.branch)}</span>
+                <span class="mono">${esc(p.heavenlyStem)}${esc(p.branch)}</span>
               </div>
             </button>
           `;
@@ -578,15 +789,16 @@ function renderZiweiDrawer() {
         .join('')}
     </div>
     <div class="palace-focus-box">
-      <strong>${esc(sel.name)}（${esc(sel.heavenlyStem)}${esc(sel.branch)}）${sel.isBodyPalace ? '・身宮' : ''}</strong>
-      <div class="quiet-note" style="margin-top:4px;">大限 ${sel.decadal ? `${sel.decadal.range[0]}–${sel.decadal.range[1]} 歲` : '—'}</div>
+      <strong style="color:#ffffff;">${esc(sel.name)}（${esc(sel.heavenlyStem)}${esc(sel.branch)}）${sel.isBodyPalace ? '・身宮' : ''}</strong>
+      <div class="quiet-note mono" style="margin-top:4px;">大限 ${sel.decadal ? `${sel.decadal.range[0]}–${sel.decadal.range[1]} 歲` : '—'}</div>
       <div style="margin-top:8px;">主星：${sel.majorStars.map((s) => `${esc(s.name)}${s.brightness ? `(${esc(s.brightness)})` : ''}${s.mutagen ? `[化${esc(s.mutagen)}]` : ''}`).join('、') || '無主星（參照對宮借星）'}</div>
-      <div style="margin-top:4px;">輔星：${sel.minorStars.map((s) => `${esc(s.name)}${s.mutagen ? `[化${esc(s.mutagen)}]` : ''}`).join('、') || '無'}</div>
+      <div style="margin-top:4px;color:var(--ink-soft);">輔星：${sel.minorStars.map((s) => `${esc(s.name)}${s.mutagen ? `[化${esc(s.mutagen)}]` : ''}`).join('、') || '無'}</div>
     </div>
   `;
 
   body.querySelectorAll('.palace-tile').forEach((tile) => {
     tile.addEventListener('click', () => {
+      pulseCosmos(0.5);
       state.selectedPalaceIdx = Number(tile.dataset.pidx);
       renderZiweiDrawer();
     });
@@ -600,10 +812,10 @@ function renderBaziDrawer() {
 
   const elHtml = Object.entries(b.elements || {})
     .map(([k, v]) => {
-      const m = EL_META[k] || { label: k, color: 'var(--ink)' };
+      const m = EL_META[k] || { label: k, color: '#ffffff' };
       const pct = Math.max(0, Math.min(100, Number(v) || 0));
       return `
-        <div class="el-line tabular">
+        <div class="el-line mono">
           <strong>${m.label}</strong>
           <div class="el-track"><div class="el-fill" style="width:${pct}%;background:${m.color};"></div></div>
           <span style="text-align:right;color:var(--ink-soft);">${pct.toFixed(0)}%</span>
@@ -617,9 +829,9 @@ function renderBaziDrawer() {
         .map(
           (c) => `
           <div class="dayun-tile ${c.isCurrent ? 'current' : ''}">
-            <div style="font-size:11px;color:var(--ink-muted);">${c.startAge}–${c.endAge}歲</div>
-            <div class="serif" style="font-size:18px;margin:2px 0;">${esc(c.ganZhi)}</div>
-            <div style="font-size:11px;color:var(--ink-soft);">${c.startYear}</div>
+            <div class="mono" style="font-size:11px;color:var(--ink-muted);">${c.startAge}–${c.endAge}歲</div>
+            <div class="serif" style="font-size:18px;margin:2px 0;color:#ffffff;">${esc(c.ganZhi)}</div>
+            <div class="mono" style="font-size:11px;color:var(--cyan);">${c.startYear}</div>
           </div>
         `
         )
@@ -638,7 +850,7 @@ function renderBaziDrawer() {
   `;
 }
 
-/* ==================== Canvas Editorial Share Poster (No PII!) ==================== */
+/* ==================== Dark Tech High-Res Share Card (No PII!) ==================== */
 
 function downloadChartShareCard() {
   const b = state.bazi;
@@ -650,103 +862,116 @@ function downloadChartShareCard() {
   canvas.height = 1350;
   const ctx = canvas.getContext('2d');
 
-  // Warm linen paper ground
-  ctx.fillStyle = '#F7F1E8';
+  // Deep obsidian canvas
+  ctx.fillStyle = '#06070A';
   ctx.fillRect(0, 0, 1080, 1350);
 
-  // Clean hairline frame
-  ctx.strokeStyle = '#DDD5C7';
+  // Orbital rings watermark
+  ctx.strokeStyle = 'rgba(87, 193, 255, 0.14)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(56, 56, 968, 1238);
-
-  // Wordmark & Year
-  ctx.fillStyle = '#1C1B1A';
-  ctx.font = '600 32px "Noto Serif TC", Georgia, serif';
-  ctx.fillText('歲時星曆', 108, 140);
-  ctx.fillStyle = '#847D73';
-  ctx.font = '400 24px "Noto Sans TC", sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillText(`${b.annual.year} ${b.annual.ganZhi}年`, 972, 138);
-  ctx.textAlign = 'left';
-
-  // Horizontal rule
-  ctx.strokeStyle = '#E1DCD3';
   ctx.beginPath();
-  ctx.moveTo(108, 178);
-  ctx.lineTo(972, 178);
+  ctx.arc(840, 260, 240, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(89, 212, 153, 0.14)';
+  ctx.beginPath();
+  ctx.arc(840, 260, 160, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Editorial Headline
+  // Outer precision border
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(52, 52, 976, 1246);
+
+  // Top bar
+  ctx.fillStyle = '#57C1FF';
+  ctx.beginPath();
+  ctx.arc(110, 126, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '600 30px "Space Grotesk", "Noto Sans TC", sans-serif';
+  ctx.fillText('歲時星曆 · ASTROLABE', 136, 136);
+  ctx.fillStyle = '#57C1FF';
+  ctx.font = '500 24px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(`${b.annual.year} // ${b.annual.ganZhi}`, 972, 136);
+  ctx.textAlign = 'left';
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.beginPath();
+  ctx.moveTo(100, 178);
+  ctx.lineTo(980, 178);
+  ctx.stroke();
+
   const ming = z.chart.palaces.find((p) => p.name === '命宮');
   const mingStar = (ming?.majorStars || []).map((s) => s.name).join('・') || '空宮借對宮';
-  ctx.fillStyle = '#1C1B1A';
-  ctx.font = '300 64px "Noto Serif TC", Georgia, serif';
-  ctx.fillText(`${b.dayMaster}日主 · ${z.chart.fiveElementsClass}`, 108, 290);
-
-  ctx.fillStyle = '#5C5750';
-  ctx.font = '400 30px "Noto Sans TC", sans-serif';
-  ctx.fillText(`紫微命宮坐落 ${mingStar} ｜ 命主 ${z.chart.soul} ・ 身主 ${z.chart.body}`, 108, 355);
-
-  // White matte card for Four Pillars
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(108, 420, 864, 240);
-  ctx.strokeStyle = '#E1DCD3';
-  ctx.strokeRect(108, 420, 864, 240);
+  ctx.font = '600 62px "Space Grotesk", "Noto Sans TC", sans-serif';
+  ctx.fillText(`${b.dayMaster}日主 · ${z.chart.fiveElementsClass}`, 100, 290);
 
+  ctx.fillStyle = '#AEB5C2';
+  ctx.font = '400 28px "Noto Sans TC", sans-serif';
+  ctx.fillText(`紫微命宮 ${mingStar} ｜ 命主 ${z.chart.soul} ・ 身主 ${z.chart.body}`, 100, 355);
+
+  // Pillars matrix
   const pillars = [
-    ['年柱', b.pillars.year],
-    ['月柱', b.pillars.month],
-    ['日主', b.pillars.day],
-    ['時柱', b.pillars.hour],
+    ['YEAR', b.pillars.year],
+    ['MONTH', b.pillars.month],
+    ['DAY MASTER', b.pillars.day],
+    ['HOUR', b.pillars.hour],
   ];
   pillars.forEach(([lbl, p], idx) => {
-    const cx = 108 + 108 + idx * 216;
+    const x = 100 + idx * 224;
+    ctx.fillStyle = idx === 2 ? 'rgba(87, 193, 255, 0.10)' : '#0E1014';
+    ctx.fillRect(x, 420, 206, 236);
+    ctx.strokeStyle = idx === 2 ? 'rgba(87, 193, 255, 0.55)' : 'rgba(255, 255, 255, 0.12)';
+    ctx.strokeRect(x, 420, 206, 236);
+
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#847D73';
-    ctx.font = '400 22px "Noto Sans TC", sans-serif';
-    ctx.fillText(lbl, cx, 476);
-    ctx.fillStyle = '#1C1B1A';
-    ctx.font = '400 58px "Noto Serif TC", Georgia, serif';
-    ctx.fillText(p.ganZhi, cx, 558);
-    ctx.fillStyle = '#224228';
+    const cx = x + 103;
+    ctx.fillStyle = '#727987';
+    ctx.font = '500 18px "IBM Plex Mono", monospace';
+    ctx.fillText(lbl, cx, 468);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '600 58px "Noto Serif TC", Georgia, serif';
+    ctx.fillText(p.ganZhi, cx, 554);
+    ctx.fillStyle = '#57C1FF';
     ctx.font = '500 22px "Noto Sans TC", sans-serif';
-    ctx.fillText(p.tenGod || '元神', cx, 616);
+    ctx.fillText(p.tenGod || '元神', cx, 614);
   });
   ctx.textAlign = 'left';
 
-  // Natal SiHua section
-  ctx.fillStyle = '#5C5750';
-  ctx.font = '500 24px "Noto Sans TC", sans-serif';
-  ctx.fillText('生年四化焦點', 108, 748);
+  // Natal SiHua
+  ctx.fillStyle = '#727987';
+  ctx.font = '500 22px "IBM Plex Mono", monospace';
+  ctx.fillText('NATAL SIHUA // 生年四化', 100, 748);
 
-  const muts = z.chart.natalMutagens || [];
-  muts.slice(0, 4).forEach((m, i) => {
-    const y = 808 + i * 64;
-    ctx.fillStyle = '#1C1B1A';
-    ctx.font = '400 32px "Noto Serif TC", Georgia, serif';
-    ctx.fillText(`${m.star}化${m.mutagen}`, 108, y);
-    ctx.fillStyle = '#5C5750';
+  (z.chart.natalMutagens || []).slice(0, 4).forEach((m, i) => {
+    const y = 812 + i * 64;
+    ctx.fillStyle = '#FFC533';
+    ctx.font = '600 30px "Noto Serif TC", Georgia, serif';
+    ctx.fillText(`${m.star}化${m.mutagen}`, 100, y);
+    ctx.fillStyle = '#DDE3EE';
     ctx.font = '400 26px "Noto Sans TC", sans-serif';
-    ctx.fillText(`落入【${m.palace}】`, 310, y - 2);
+    ctx.fillText(`→ 【${m.palace}】`, 310, y - 2);
   });
 
-  // Footer (No birth date included for privacy!)
-  ctx.strokeStyle = '#E1DCD3';
+  // Footer (no PII)
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.beginPath();
-  ctx.moveTo(108, 1130);
-  ctx.lineTo(972, 1130);
+  ctx.moveTo(100, 1130);
+  ctx.lineTo(980, 1130);
   ctx.stroke();
 
-  ctx.fillStyle = '#847D73';
+  ctx.fillStyle = '#727987';
   ctx.font = '400 22px "Noto Sans TC", sans-serif';
-  ctx.fillText('此分享卡已自動隱去出生年月日時，保護個人隱私。', 108, 1190);
-  ctx.fillStyle = '#1C1B1A';
-  ctx.font = '500 24px "Noto Sans TC", sans-serif';
-  ctx.fillText('fortune.sunchiang.eu.cc · 台灣五引擎傳統星曆', 108, 1236);
+  ctx.fillText('已自動隱去出生年月日時，保護個人隱私。', 100, 1188);
+  ctx.fillStyle = '#57C1FF';
+  ctx.font = '500 24px "IBM Plex Mono", monospace';
+  ctx.fillText('fortune.sunchiang.eu.cc // 5-ENGINE TAIWAN ASTROLABE', 100, 1236);
 
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
-  a.download = `suishi-chart-${b.annual.year}.png`;
+  a.download = `astrolabe-chart-${b.annual.year}.png`;
   a.click();
 }
 
@@ -761,7 +986,7 @@ async function copyTextSummary() {
     `紫微命宮：${(ming?.majorStars || []).map((s) => s.name).join('、') || '空宮'}`,
     `生年四化：${(z.chart.natalMutagens || []).map((m) => `${m.star}化${m.mutagen}(${m.palace})`).join('、')}`,
     `${b.annual.year} 流年：${b.annual.ganZhi}（${b.annual.zodiac}）`,
-    `— 僅供傳統文化參考 · https://fortune.sunchiang.eu.cc`,
+    `— https://fortune.sunchiang.eu.cc`,
   ].join('\n');
   try {
     await navigator.clipboard.writeText(text);
@@ -780,7 +1005,8 @@ async function runAlmanacSearch() {
   const btn = document.getElementById('almSubmitBtn');
   const listEl = document.getElementById('almanacList');
   btn.disabled = true;
-  btn.textContent = '多引擎比對中…';
+  btn.textContent = '五引擎同步掃描中…';
+  pulseCosmos(1.2);
   try {
     const res = await api('/api/almanac/search', {
       method: 'POST',
@@ -799,7 +1025,7 @@ async function runAlmanacSearch() {
     state.almanacReport = res.report;
     const c = res.report.counts || {};
     const okCount = (c['candidate-dual-almanac'] || 0) + (c['candidate-proxy-only'] || 0) + (c['candidate-single-source'] || 0);
-    document.getElementById('almanacSummary').textContent = `共掃描 ${res.report.checkedDays} 天：共識候選 ${okCount} 日、流派分歧 ${c['disputed-source-conflict'] || 0} 日、正沖排除 ${c['excluded-direct-clash'] || 0} 日。`;
+    document.getElementById('almanacSummary').textContent = `SCANNED ${res.report.checkedDays}D // CONSENSUS ${okCount} · CONFLICT ${c['disputed-source-conflict'] || 0} · CLASH ${c['excluded-direct-clash'] || 0}`;
 
     listEl.innerHTML = res.report.ranked
       .map((x) => {
@@ -813,8 +1039,8 @@ async function runAlmanacSearch() {
           <article class="day-card">
             <div class="day-head">
               <div>
-                <div class="serif tabular" style="font-size:20px;">${esc(x.date)}（週${esc(x.weekday)}）</div>
-                <div class="quiet-note" style="margin-top:2px;">農曆 ${esc(x.lunar.display)} ｜ ${esc(x.pillars.year)}年 ${esc(x.pillars.month)}月 ${esc(x.pillars.day)}日 ｜ 沖${esc(x.almanacDetail.clashZodiac)}</div>
+                <div class="mono" style="font-size:18px;color:#ffffff;">${esc(x.date)}（週${esc(x.weekday)}）</div>
+                <div class="quiet-note" style="margin-top:3px;">農曆 ${esc(x.lunar.display)} ｜ ${esc(x.pillars.year)}年 ${esc(x.pillars.month)}月 ${esc(x.pillars.day)}日 ｜ 沖${esc(x.almanacDetail.clashZodiac)}</div>
               </div>
               <span class="day-status ${sm.cls}">${esc(sm.text)}</span>
             </div>
@@ -822,7 +1048,7 @@ async function runAlmanacSearch() {
               <div class="engine-cell"><span>6tail 主曆</span><strong>${esc(pTxt)}</strong></div>
               <div class="engine-cell"><span>cnlunar 獨立曆</span><strong>${esc(iTxt)}</strong></div>
             </div>
-            ${hols ? `<div style="font-size:13px;color:var(--forest);margin-bottom:6px;">官方假日：${esc(hols)}</div>` : ''}
+            ${hols ? `<div style="font-size:13px;color:var(--jade);margin-bottom:6px;">官方假日：${esc(hols)}</div>` : ''}
             ${x.warnings.length ? `<div class="quiet-note">${esc(x.warnings.join('；'))}</div>` : ''}
             <div style="margin-top:12px;">
               <button type="button" class="text-link alm-hours-btn" data-date="${esc(x.date)}">展開當日十二時辰吉凶</button>
@@ -840,7 +1066,7 @@ async function runAlmanacSearch() {
     listEl.innerHTML = `<div class="sheet">查詢失敗：${esc(err.message)}</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = '開始多引擎比對';
+    btn.textContent = '啟動多引擎比對';
   }
 }
 
@@ -855,7 +1081,7 @@ async function toggleAlmanacHours(btn) {
   box.classList.remove('hidden');
   btn.textContent = '收合十二時辰';
   if (box.dataset.loaded) return;
-  box.innerHTML = '<p class="quiet-note">載入十二時辰…</p>';
+  box.innerHTML = '<p class="quiet-note mono">LOADING HOURS...</p>';
   try {
     const natal = [...state.almYearSet, ...state.almDaySet].join(',');
     const res = await api(`/api/almanac/hours?date=${encodeURIComponent(date)}&event=${encodeURIComponent(state.almanacEvent)}&natal=${encodeURIComponent(natal)}`);
@@ -863,9 +1089,9 @@ async function toggleAlmanacHours(btn) {
       .map(
         (h) => `
         <div class="hour-item ${h.isAuspicious ? 'good' : ''}">
-          <strong>${esc(h.label)} · ${esc(h.ganZhi)}（${esc(h.luck)}）</strong>
-          <div class="tabular" style="color:var(--ink-soft);margin-top:2px;">${esc(h.range)} ｜ 沖${esc(h.clashZodiac)}</div>
-          <div style="margin-top:4px;color:var(--forest);">宜：${esc(h.yi.slice(0, 4).join('、') || '無')}</div>
+          <strong style="color:#ffffff;">${esc(h.label)} · ${esc(h.ganZhi)}（${esc(h.luck)}）</strong>
+          <div class="mono" style="color:var(--ink-soft);margin-top:2px;">${esc(h.range)} ｜ 沖${esc(h.clashZodiac)}</div>
+          <div style="margin-top:4px;color:var(--jade);">宜：${esc(h.yi.slice(0, 4).join('、') || '無')}</div>
         </div>
       `
       )
@@ -876,12 +1102,13 @@ async function toggleAlmanacHours(btn) {
   }
 }
 
-/* ==================== Quick Divination (Daily Lot) ==================== */
+/* ==================== Kinetic Hexagram Divination ==================== */
 
 async function runDrawLot() {
   const btn = document.getElementById('drawLotBtn');
   btn.disabled = true;
-  btn.textContent = '起卦中…';
+  btn.textContent = '六爻感應起卦中…';
+  pulseCosmos(2.2);
   try {
     const res = await api('/api/divination/draw', {
       method: 'POST',
@@ -892,11 +1119,21 @@ async function runDrawLot() {
     });
     state.lastLot = res.data;
     const h = res.data.hexagram;
+    const bits = HEXAGRAM_BITS[h.code] || [1, 0, 1, 0, 1, 1];
+    const yaoHtml = bits
+      .map((bit, i) => {
+        const delay = `${i * 75}ms`;
+        return bit === 1
+          ? `<div class="yao-row" style="animation-delay:${delay};"><span class="yao-bar"></span></div>`
+          : `<div class="yao-row" style="animation-delay:${delay};"><span class="yao-bar"></span><span class="yao-bar"></span></div>`;
+      })
+      .join('');
+
     const card = document.getElementById('lotResultCard');
     card.classList.remove('hidden');
     card.innerHTML = `
-      <div class="hexagram-mark" aria-hidden="true">${esc(h.gua)}</div>
-      <div class="serif" style="font-size:28px;font-weight:400;">${esc(h.name)} <span style="font-size:15px;color:var(--ink-soft);">· ${esc(h.level)}</span></div>
+      <div class="hexagram-lines" aria-label="六爻卦象">${yaoHtml}</div>
+      <div class="serif" style="font-size:28px;font-weight:600;color:#ffffff;">${esc(h.name)} <span class="mono" style="font-size:13px;color:var(--cyan);">// ${esc(h.level)}</span></div>
       <div class="lot-verdict">${esc(h.verdict)}</div>
       <div class="reading-prose">
         <p>${esc(res.data.focusedAdvice)}</p>
@@ -905,8 +1142,8 @@ async function runDrawLot() {
         <p><em>${esc(res.data.caveat)}</em></p>
       </div>
       <div class="action-row">
-        <button type="button" class="btn-outline" id="lotToBirthBtn">改排完整命盤</button>
-        <button type="button" class="btn-outline" id="lotRedrawBtn">換一題再抽</button>
+        <button type="button" class="btn-outline" id="lotToBirthBtn">改排完整星盤</button>
+        <button type="button" class="btn-outline" id="lotRedrawBtn">換一題再起卦</button>
       </div>
     `;
     card.querySelector('#lotToBirthBtn').addEventListener('click', () => {
@@ -922,7 +1159,7 @@ async function runDrawLot() {
     alert(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '起卦看指引';
+    btn.textContent = '啟動六爻起卦';
   }
 }
 

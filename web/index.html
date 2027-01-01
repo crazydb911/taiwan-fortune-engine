@@ -3,63 +3,94 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f7f1e8" />
-  <meta name="description" content="歲時星曆：結合台灣五引擎精準八字排盤、紫微十二宮、雙源黃曆擇日與免時辰每日一卦的現代引導式星曆。" />
-  <title>歲時星曆 · 台灣命理與民俗擇日</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231c1b1a'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23f7f1e8' font-family='serif' font-size='34'%3E%E6%9B%86%3C/text%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#06070a" />
+  <meta name="description" content="歲時星曆：結合台灣五引擎精準八字排盤、紫微十二宮、雙源黃曆擇日與免時辰每日一卦的動態天文星曆儀。" />
+  <title>歲時星曆 · 台灣動態天文星曆儀</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306070a'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2357c1ff' stroke-width='2.5'/%3E%3Ccircle cx='32' cy='12' r='4' fill='%2357c1ff'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@300;400;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=3.0.1" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=3.5.0" />
 </head>
 <body>
+  <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
+
   <div class="app-shell">
     <header class="site-header">
-      <button type="button" class="brand-mark" id="brandHomeBtn">歲時星曆</button>
+      <button type="button" class="brand-mark" id="brandHomeBtn">
+        <span class="brand-pulse" aria-hidden="true"></span>
+        <span>歲時星曆</span>
+      </button>
       <div class="header-actions">
-        <button type="button" class="text-link" id="navDivinationBtn">今日一卦</button>
+        <button type="button" class="text-link" id="navDivinationBtn">即時起卦</button>
         <button type="button" class="text-link" id="navAlmanacBtn">台灣擇日</button>
-        <button type="button" class="text-link hidden" id="navMyChartBtn">我的命盤</button>
+        <button type="button" class="text-link hidden" id="navMyChartBtn">我的星盤</button>
       </div>
     </header>
 
+    <div class="telemetry-bar">
+      <span id="telemetryEngine">MULTI-ENGINE SYNC</span>
+      <span class="telemetry-live" id="telemetryClock">--:--:--</span>
+    </div>
+
     <main class="stage">
-      <!-- ==================== View 1: 開題引導 ==================== -->
+      <!-- ==================== View 1: 動態星曆開題 ==================== -->
       <section class="view active" id="view-home">
-        <h1 class="display-title">此刻，想先釐清什麼？</h1>
-        <p class="lead-copy">選一個你正在意的主題，我們依真實八字與紫微星盤一步步展開，不填繁瑣表格。</p>
+        <div class="orbital-stage">
+          <div class="orbital-readout">
+            <div class="orbital-clock" id="heroClock">00:00:00</div>
+            <div class="orbital-sub" id="heroShichen">臺北真太陽時監測中</div>
+            <div class="orbital-coords">25.0330°N · 121.5654°E</div>
+          </div>
+          <svg class="orbital-svg" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+            <circle cx="60" cy="60" r="54" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+            <g class="ring-spin-cw">
+              <circle cx="60" cy="60" r="44" stroke="rgba(87,193,255,0.42)" stroke-width="1" stroke-dasharray="4 6" />
+              <circle cx="60" cy="16" r="3.2" fill="#57c1ff" />
+            </g>
+            <g class="ring-spin-ccw">
+              <circle cx="60" cy="60" r="28" stroke="rgba(89,212,153,0.45)" stroke-width="1" />
+              <circle cx="88" cy="60" r="2.6" fill="#59d499" />
+            </g>
+            <circle cx="60" cy="60" r="6" fill="rgba(255,197,51,0.2)" stroke="#ffc533" stroke-width="1.2" />
+            <circle cx="60" cy="60" r="2" fill="#ffc533" />
+          </svg>
+        </div>
+
+        <h1 class="display-title">此刻，鎖定你的星曆坐標</h1>
+        <p class="lead-copy">選擇想對焦的議題，五引擎將即時校正真太陽時並展開你的八字與紫微星軌。</p>
 
         <div class="topic-list" id="topicList">
           <button type="button" class="topic-row" data-topic="love">
             <span>
               <span class="topic-title">感情與關係</span>
-              <span class="topic-desc">伴侶磁場、夫妻宮脈絡與相處節奏</span>
+              <span class="topic-desc">伴侶磁場、夫妻宮主星與互動節奏</span>
             </span>
-            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
 
           <button type="button" class="topic-row" data-topic="career">
             <span>
               <span class="topic-title">事業與轉折</span>
-              <span class="topic-desc">職場角色、官祿優勢與轉職時機</span>
+              <span class="topic-desc">職場角色、官祿優勢與轉職窗口</span>
             </span>
-            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
 
           <button type="button" class="topic-row" data-topic="wealth">
             <span>
               <span class="topic-title">財運與守成</span>
-              <span class="topic-desc">現金流模式、財帛田宅與累積步調</span>
+              <span class="topic-desc">現金流結構、財帛田宅與累積策略</span>
             </span>
-            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
 
           <button type="button" class="topic-row" data-topic="timing">
             <span>
               <span class="topic-title">流年與大運</span>
-              <span class="topic-desc">十年大運主旋律與近期流年四化重點</span>
+              <span class="topic-desc">十年大運波段與年度四化觸發點</span>
             </span>
-            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
 
           <button type="button" class="topic-row" data-topic="almanac">
@@ -67,27 +98,32 @@
               <span class="topic-title">台灣民俗擇日</span>
               <span class="topic-desc">嫁娶、登記、安床、入宅雙黃曆與國定假日對照</span>
             </span>
-            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
         </div>
 
         <div class="quick-lot-entry">
-          <button type="button" class="btn-outline" id="homeQuickLotBtn">忘記出生時辰？先抽今日一卦</button>
-          <span class="quiet-note" id="engineModeNote" style="margin:0;"></span>
+          <button type="button" class="btn-outline" id="homeQuickLotBtn">忘記出生時辰？先起今日一卦</button>
+          <span class="quiet-note mono" id="engineModeNote" style="margin:0;"></span>
         </div>
       </section>
 
-      <!-- ==================== View 2: 生辰步驟 ==================== -->
+      <!-- ==================== View 2: 坐標與生辰校準 ==================== -->
       <section class="view" id="view-birth">
         <button type="button" class="back-btn" data-back="home">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-          重選主題
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+          返回選擇議題
         </button>
 
-        <h1 class="display-title" id="birthStepHeading">核對你的出生時刻</h1>
-        <p class="lead-copy" id="birthStepLead">將以台灣出生地經度換算真太陽時，並同步排出八字四柱與紫微十二宮。</p>
+        <h1 class="display-title" id="birthStepHeading">校準你的出生坐標</h1>
+        <p class="lead-copy">依台灣出生地經度即時演算均時差真太陽時，同步鎖定八字四柱與紫微十二宮。</p>
 
         <form class="sheet" id="birthForm">
+          <div class="coord-strip">
+            <span id="cityCoordLabel">臺北市 · 經度校正</span>
+            <span id="cityCoordValue">121.5654°E</span>
+          </div>
+
           <div class="field-row">
             <div class="field">
               <label for="birthDate">國曆出生日期</label>
@@ -121,16 +157,16 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-primary" id="birthSubmitBtn">展開我的命盤</button>
-          <p class="quiet-note">生辰資料僅於記憶體即時運算，絕不寫入資料庫或上傳雲端。</p>
+          <button type="submit" class="btn-primary" id="birthSubmitBtn">鎖定星軌並開盤</button>
+          <p class="quiet-note">記憶體即時演算，絕不儲存或上傳個人生辰。</p>
         </form>
       </section>
 
-      <!-- ==================== View 3: 命格解讀與互動追問 ==================== -->
+      <!-- ==================== View 3: 動態星盤儀表與互動追問 ==================== -->
       <section class="view" id="view-reading">
         <button type="button" class="back-btn" data-back="home">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-          換個主題或修改生辰
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+          切換議題或調整生辰
         </button>
 
         <article class="verdict-sheet">
@@ -144,21 +180,21 @@
           <div class="reading-prose" id="primaryReading"></div>
 
           <div class="action-row">
-            <button type="button" class="btn-outline" id="downloadCardBtn">下載分享圖卡</button>
-            <button type="button" class="btn-outline" id="copySummaryBtn">複製精簡摘要</button>
+            <button type="button" class="btn-outline" id="downloadCardBtn">下載科技分享圖卡</button>
+            <button type="button" class="btn-outline" id="copySummaryBtn">複製星曆摘要</button>
             <button type="button" class="btn-outline" id="editBirthBtn">調整生辰</button>
           </div>
         </article>
 
         <!-- 互動追問區 -->
         <section class="followup-section">
-          <h2 class="section-heading">繼續追問</h2>
+          <h2 class="section-heading">深度互動追問</h2>
           <div class="chat-thread" id="chatThread"></div>
 
           <div class="prompt-list" id="followupPrompts"></div>
 
           <form class="ask-bar" id="followupForm">
-            <input type="text" id="followupInput" placeholder="輸入你想問的細節，例如：明年適合換工作嗎？" autocomplete="off" />
+            <input type="text" id="followupInput" placeholder="輸入你想追問的細節，例如：明年適合轉職嗎？" autocomplete="off" />
             <button type="submit" id="followupSendBtn">提問</button>
           </form>
 
@@ -191,24 +227,23 @@
           </div>
         </section>
 
-        <!-- 可展開深度命盤（預設收合不吵雜） -->
+        <!-- 可展開深度星盤 -->
         <details class="chart-drawer" id="ziweiDrawer">
-          <summary>檢視紫微十二宮與三方四正</summary>
+          <summary>展開紫微十二宮雷達盤（點擊看三方四正）</summary>
           <div class="drawer-body" id="ziweiDrawerBody"></div>
         </details>
 
         <details class="chart-drawer" id="baziDrawer">
-          <summary>檢視八字五行比例與十步大運</summary>
+          <summary>展開八字五行向量與十步大運</summary>
           <div class="drawer-body" id="baziDrawerBody"></div>
         </details>
 
-        <div class="action-row" style="margin-top:20px;">
-          <button type="button" class="btn-outline" id="carryToAlmanacBtn">帶入我的年日支做台灣擇日</button>
+        <div class="action-row" style="margin-top:18px;">
+          <button type="button" class="btn-outline" id="carryToAlmanacBtn">帶入年日支執行台灣擇日</button>
         </div>
 
-        <!-- 單一克制廣告位（AdSense 就緒） -->
         <aside class="sponsor-slot hidden" id="adSlotReading" aria-label="贊助廣告">
-          <div class="sponsor-label">贊助內容</div>
+          <div class="sponsor-label">SPONSORED</div>
           <div id="adSlotReadingBody"></div>
         </aside>
       </section>
@@ -216,12 +251,12 @@
       <!-- ==================== View 4: 台灣民俗擇日 ==================== -->
       <section class="view" id="view-almanac">
         <button type="button" class="back-btn" data-back="home">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
           返回開題
         </button>
 
         <h1 class="display-title">台灣民俗擇日對照</h1>
-        <p class="lead-copy">同步對照兩套獨立黃曆、24 節氣天文曆與行政院官方假日，直接揭露流派分歧。</p>
+        <p class="lead-copy">同步掃描雙套獨立黃曆、24 節氣天文曆與行政院官方假日，流派衝突全透明揭露。</p>
 
         <form class="sheet" id="almanacForm">
           <div class="field">
@@ -247,8 +282,8 @@
             </div>
           </div>
 
-          <details class="chart-drawer" style="margin-top:8px;padding-top:8px;">
-            <summary style="font-size:15px;">進階避沖條件（生肖／日支／女命大利月）</summary>
+          <details class="chart-drawer" style="margin-top:8px;">
+            <summary style="font-size:14px;">進階避沖條件（生肖／日支／女命大利月）</summary>
             <div class="drawer-body">
               <div class="field">
                 <label>當事人年支／生肖避沖</label>
@@ -279,26 +314,26 @@
             </div>
           </details>
 
-          <button type="submit" class="btn-primary" id="almSubmitBtn">開始多引擎比對</button>
+          <button type="submit" class="btn-primary" id="almSubmitBtn">啟動多引擎比對</button>
         </form>
 
-        <div id="almanacSummary" class="quiet-note" style="margin-top:18px;"></div>
+        <div id="almanacSummary" class="quiet-note mono" style="margin-top:16px;"></div>
         <div class="almanac-list" id="almanacList"></div>
       </section>
 
-      <!-- ==================== View 5: 免時辰今日一卦 ==================== -->
+      <!-- ==================== View 5: 免時辰即時起卦 ==================== -->
       <section class="view" id="view-divination">
         <button type="button" class="back-btn" data-back="home">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
           返回開題
         </button>
 
-        <h1 class="display-title">靜心三秒，抽今日一卦</h1>
-        <p class="lead-copy">不知道出生時辰也沒關係。心裡默念一件最在意的事，再按下起卦。</p>
+        <h1 class="display-title">靜心三秒，即時起卦</h1>
+        <p class="lead-copy">不知道出生時辰也沒關係。鎖定心中最在意的一件事，即時演算六爻卦象。</p>
 
         <div class="sheet" id="lotInputBox">
           <div class="field">
-            <label for="lotQuestion">心中所問（選填，不寫也能抽）</label>
+            <label for="lotQuestion">心中所問（選填）</label>
             <input type="text" id="lotQuestion" placeholder="例如：這份工作值得再撐半年嗎？" />
           </div>
           <div class="field">
@@ -309,7 +344,7 @@
               <button type="button" class="event-chip" data-lot-topic="career">事業財運</button>
             </div>
           </div>
-          <button type="button" class="btn-primary" id="drawLotBtn">起卦看指引</button>
+          <button type="button" class="btn-primary" id="drawLotBtn">啟動六爻起卦</button>
         </div>
 
         <article class="verdict-sheet hidden" id="lotResultCard" style="margin-top:20px;"></article>
@@ -326,6 +361,6 @@
     </footer>
   </div>
 
-  <script src="/app.js?v=3.0.1"></script>
+  <script src="/app.js?v=3.5.0"></script>
 </body>
 </html>
