@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4.1.1" />
+  <link rel="stylesheet" href="/styles.css?v=4.2.0" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -42,51 +42,33 @@
       </div>
     </header>
 
-    <div class="telemetry-bar">
-      <span id="telemetryEngine">MULTI-ENGINE SYNC</span>
-      <span class="telemetry-live" id="telemetryClock">--:--:--</span>
-    </div>
-
     <main class="stage">
       <!-- ==================== View 1: 動態星曆開題 ==================== -->
       <section class="view active" id="view-home">
-        <div class="orbital-stage">
-          <div class="orbital-readout">
-            <div class="orbital-clock" id="heroClock">00:00:00</div>
-            <div class="orbital-sub" id="heroShichen">臺北真太陽時監測中</div>
-            <div class="orbital-coords">25.0330°N · 121.5654°E</div>
+        <div class="ephemeris-dock" aria-label="即時五引擎天文曆法遙測">
+          <div class="eph-top mono">
+            <span id="ephLunar">農曆載入中 · 節氣同步中</span>
+            <span class="eph-status"><span class="eph-dot" aria-hidden="true"></span><span id="telemetryEngine">5-ENGINE SYNC</span></span>
           </div>
-          <svg class="orbital-svg" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-            <circle cx="60" cy="60" r="54" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
-            <g class="ring-spin-cw">
-              <circle cx="60" cy="60" r="44" stroke="rgba(87,193,255,0.42)" stroke-width="1" stroke-dasharray="4 6" />
-              <circle cx="60" cy="16" r="3.2" fill="#57c1ff" />
-            </g>
-            <g class="ring-spin-ccw">
-              <circle cx="60" cy="60" r="28" stroke="rgba(89,212,153,0.45)" stroke-width="1" />
-              <circle cx="88" cy="60" r="2.6" fill="#59d499" />
-            </g>
-            <circle cx="60" cy="60" r="6" fill="rgba(255,197,51,0.2)" stroke="#ffc533" stroke-width="1.2" />
-            <circle cx="60" cy="60" r="2" fill="#ffc533" />
-          </svg>
+          <div class="eph-pillars">
+            <div class="eph-cell"><span class="eph-lbl mono">年</span><strong class="serif" id="ephYear">--</strong></div>
+            <div class="eph-cell"><span class="eph-lbl mono">月</span><strong class="serif" id="ephMonth">--</strong></div>
+            <div class="eph-cell is-now"><span class="eph-lbl mono">日</span><strong class="serif" id="ephDay">--</strong></div>
+            <div class="eph-cell"><span class="eph-lbl mono">時</span><strong class="serif" id="ephHour">--</strong></div>
+          </div>
+          <div class="eph-foot mono">
+            <span id="ephDelta">真太陽時均時差 ΔT --</span>
+            <span id="telemetryClock">121.5654°E · --:--</span>
+          </div>
         </div>
 
         <h1 class="display-title">此刻，鎖定你的星曆坐標</h1>
-        <p class="lead-copy">有別於一般 AI 容易排錯八字與紫微四化，歲時星曆先以五套台灣曆法引擎校正真太陽時，再為你精準展開星軌。</p>
+        <p class="lead-copy">有別於一般 AI 容易排錯八字與紫微四化，五引擎先以台灣經度均時差算出精準星軌，再展開解析。</p>
 
-        <div class="proof-strip" aria-label="核心優勢">
-          <div class="proof-item">
-            <span class="proof-k mono">01 // ZERO HALLUCINATION</span>
-            <span class="proof-v">五引擎精準排盤，拒絕 AI 瞎猜</span>
-          </div>
-          <div class="proof-item">
-            <span class="proof-k mono">02 // HONEST INSIGHT</span>
-            <span class="proof-v">講真話拆盲點，不推銷開運物</span>
-          </div>
-          <div class="proof-item">
-            <span class="proof-k mono">03 // MEMORY ONLY</span>
-            <span class="proof-v">生辰不寫入資料庫，零個資外洩</span>
-          </div>
+        <div class="proof-pills" aria-label="核心優勢">
+          <span class="proof-pill">零排盤幻覺</span>
+          <span class="proof-pill">講真話不賣物</span>
+          <span class="proof-pill">生辰零留存</span>
         </div>
 
         <div class="topic-list" id="topicList">
@@ -581,6 +563,6 @@
     </footer>
   </div>
 
-  <script src="/app.js?v=4.1.1"></script>
+  <script src="/app.js?v=4.2.0"></script>
 </body>
 </html>

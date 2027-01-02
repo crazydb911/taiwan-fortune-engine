@@ -215,20 +215,37 @@ function initSolarClock() {
     const tpe = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
     const hh = String(tpe.getHours()).padStart(2, '0');
     const mm = String(tpe.getMinutes()).padStart(2, '0');
-    const ss = String(tpe.getSeconds()).padStart(2, '0');
-    const timeStr = `${hh}:${mm}:${ss}`;
     const shichenIdx = Math.floor(((tpe.getHours() + 1) % 24) / 2);
     const shichen = SHICHEN_NAMES[shichenIdx];
 
     const tc = document.getElementById('telemetryClock');
-    const hc = document.getElementById('heroClock');
-    const hs = document.getElementById('heroShichen');
-    if (tc) tc.textContent = `TPE ${timeStr} · ${shichen}`;
-    if (hc) hc.textContent = timeStr;
-    if (hs) hs.textContent = `臺北 ${shichen} · 真太陽時就緒`;
+    if (tc) tc.textContent = `121.5654°E · ${hh}:${mm} ${shichen}`;
   }
   tick();
-  setInterval(tick, 1000);
+  setInterval(tick, 15000);
+}
+
+function renderLiveEphemeris(eph) {
+  if (!eph) return;
+  const lunarEl = document.getElementById('ephLunar');
+  const deltaEl = document.getElementById('ephDelta');
+  if (lunarEl) {
+    const termPart = eph.nextTerm ? ` · 距${eph.nextTerm.name} ${eph.nextTerm.countdown}` : '';
+    lunarEl.textContent = `農曆 ${eph.lunarDisplay}${termPart}`;
+  }
+  if (deltaEl) {
+    deltaEl.textContent = `均時差校正 ΔT ${eph.deltaT}`;
+  }
+  const map = [
+    ['ephYear', eph.pillars?.year],
+    ['ephMonth', eph.pillars?.month],
+    ['ephDay', eph.pillars?.day],
+    ['ephHour', eph.pillars?.hour],
+  ];
+  map.forEach(([id, val], idx) => {
+    const el = document.getElementById(id);
+    if (el && val) scrambleText(el, val, idx * 55);
+  });
 }
 
 /* ==================== Utilities ==================== */
@@ -535,6 +552,7 @@ async function init() {
           : 'LOCAL ENGINE READY';
     document.getElementById('telemetryEngine').textContent = modeBadge;
     document.getElementById('engineModeNote').textContent = modeBadge;
+    renderLiveEphemeris(st.liveEphemeris);
 
     if (!state.publicMode) {
       document.getElementById('localAiWrap').classList.remove('hidden');

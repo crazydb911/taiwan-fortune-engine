@@ -11,6 +11,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { Solar } = require('lunar-javascript');
+const { toTrad } = require('./trad.cjs');
 const { WEB_DIR, DOCS_DIR, getRuntimeCapabilities, getPackageVersion } = require('./config.cjs');
 const { rangeReport, compareSolarTerms, getCacheStats, SUPPORTED_EVENTS, EVENT_META } = require('./almanac.cjs');
 const { getDayHours } = require('./hours.cjs');
@@ -46,6 +48,58 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep2.adtrafficquality.google https://www.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://www.google.com; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://ep2.adtrafficquality.google https://www.google.com;",
 };
+
+function computeLiveEphemeris(longitude = 121.5654) {
+  const nowUtc = new Date();
+  const tpeMs = nowUtc.getTime() + 8 * 3600 * 1000;
+  const tpe = new Date(tpeMs);
+  const y = tpe.getUTCFullYear();
+  const m = tpe.getUTCMonth() + 1;
+  const d = tpe.getUTCDate();
+  const hh = tpe.getUTCHours();
+  const mm = tpe.getUTCMinutes();
+  const ss = tpe.getUTCSeconds();
+
+  const solar = Solar.fromYmdHms(y, m, d, hh, mm, ss);
+  const lunar = solar.getLunar();
+  const nextJieQi = lunar.getNextJieQi(true);
+  let nextTermName = '';
+  let nextTermCountdown = '';
+  if (nextJieQi) {
+    nextTermName = toTrad(nextJieQi.getName());
+    const ns = nextJieQi.getSolar();
+    const targetMs = Date.UTC(ns.getYear(), ns.getMonth() - 1, ns.getDay(), ns.getHour(), ns.getMinute(), ns.getSecond());
+    const diffSec = Math.max(0, Math.floor((targetMs - tpeMs) / 1000));
+    const days = Math.floor(diffSec / 86400);
+    const hrs = Math.floor((diffSec % 86400) / 3600);
+    nextTermCountdown = `${days}d ${hrs}h`;
+  }
+
+  // Spencer (1971) Equation of Time + longitude offset relative to 120°E (Asia/Taipei standard meridian)
+  const startOfYear = Date.UTC(y, 0, 1);
+  const dayOfYear = Math.floor((tpeMs - startOfYear) / 86400000) + 1;
+  const bRad = (2 * Math.PI * (dayOfYear - 81)) / 365;
+  const eotMin = 9.87 * Math.sin(2 * bRad) - 7.53 * Math.cos(bRad) - 1.5 * Math.sin(bRad);
+  const lonOffsetMin = (longitude - 120) * 4;
+  const totalDeltaSec = Math.round((eotMin + lonOffsetMin) * 60);
+  const sign = totalDeltaSec >= 0 ? '+' : '-';
+  const absSec = Math.abs(totalDeltaSec);
+  const dm = String(Math.floor(absSec / 60)).padStart(2, '0');
+  const ds = String(absSec % 60).padStart(2, '0');
+
+  return {
+    lunarDisplay: `${lunar.getMonth() < 0 ? '閏' : ''}${toTrad(lunar.getMonthInChinese())}月${toTrad(lunar.getDayInChinese())}`,
+    pillars: {
+      year: lunar.getYearInGanZhiExact(),
+      month: lunar.getMonthInGanZhiExact(),
+      day: lunar.getDayInGanZhiExact(),
+      hour: lunar.getTimeInGanZhi(),
+    },
+    nextTerm: nextTermName ? { name: nextTermName, countdown: nextTermCountdown } : null,
+    deltaT: `${sign}${dm}m${ds}s`,
+    longitude,
+  };
+}
 
 function sendJson(res, statusCode, payload) {
   const body = Buffer.from(JSON.stringify(payload), 'utf8');
@@ -402,6 +456,7 @@ function createAppServer({ publicMode = false } = {}) {
                 : 'single-engine-fallback',
           cache: getCacheStats(),
           concurrency: HEAVY_WORK_GATE.stats(),
+          liveEphemeris: computeLiveEphemeris(121.5654),
           line: {
             webhookConfigured: Boolean(lineCfg.channelSecret),
             liffId: String(process.env.LINE_LIFF_ID || '').trim() || null,

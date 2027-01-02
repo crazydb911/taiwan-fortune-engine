@@ -207,7 +207,7 @@ a:hover {
 
 .stage {
   flex: 1;
-  padding-top: 28px;
+  padding-top: 16px;
   padding-bottom: 44px;
 }
 
@@ -238,71 +238,124 @@ a:hover {
   .brand-pulse { animation: none; }
 }
 
-/* Hero Orbital Dial (Visual Anchor on Step 1) */
-.orbital-stage {
-  position: relative;
-  height: 150px;
-  margin-bottom: 20px;
+/* Compact Live 5-Engine Ephemeris Telemetry Instrument */
+.ephemeris-dock {
+  margin-bottom: 18px;
+  padding: 11px 13px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
-  background: radial-gradient(circle at 50% 50%, rgba(87, 193, 255, 0.09) 0%, rgba(14, 16, 20, 0.82) 70%);
-  overflow: hidden;
+  background: linear-gradient(180deg, rgba(16, 20, 28, 0.92) 0%, rgba(10, 12, 17, 0.92) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.eph-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 20px;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-soft);
+  margin-bottom: 9px;
 }
 
-.orbital-svg {
-  width: 122px;
-  height: 122px;
+.eph-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--jade);
+  font-size: 10.5px;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
-.ring-spin-cw {
-  transform-origin: 60px 60px;
-  animation: spinCW 28s linear infinite;
+.eph-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--jade);
+  box-shadow: 0 0 8px rgba(89, 212, 153, 0.85);
 }
 
-.ring-spin-ccw {
-  transform-origin: 60px 60px;
-  animation: spinCCW 19s linear infinite;
+.eph-pillars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
-@keyframes spinCW {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+.eph-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
 }
 
-@keyframes spinCCW {
-  from { transform: rotate(360deg); }
-  to { transform: rotate(0deg); }
+.eph-cell.is-now {
+  border-color: rgba(87, 193, 255, 0.42);
+  background: rgba(87, 193, 255, 0.08);
 }
 
-.orbital-readout {
-  flex: 1;
-  padding-right: 12px;
+.eph-lbl {
+  font-size: 10px;
+  color: var(--ink-muted);
 }
 
-.orbital-clock {
-  font-family: var(--font-mono);
-  font-size: 24px;
-  font-weight: 500;
+.eph-cell strong {
+  font-size: 16px;
+  font-weight: 600;
   color: #ffffff;
   letter-spacing: 0.04em;
 }
 
-.orbital-sub {
-  margin-top: 6px;
-  font-size: 12.5px;
-  color: var(--ink-soft);
+.eph-cell.is-now strong {
+  color: var(--cyan);
 }
 
-.orbital-coords {
-  margin-top: 10px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--cyan);
+.eph-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--hairline);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+#ephDelta {
+  color: var(--amber);
+}
+
+.proof-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 18px;
+}
+
+.proof-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--hairline);
+  font-size: 11.5px;
+  color: #d3dbe8;
+  white-space: nowrap;
+}
+
+.proof-pill::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cyan);
 }
 
 .back-btn {
