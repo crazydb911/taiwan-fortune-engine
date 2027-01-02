@@ -15,11 +15,17 @@ const { parseDate } = require('./holidays.cjs');
 const TAIWAN_CITIES = {
   taipei: { name: '臺北市', longitude: 121.5654, timeZone: 'Asia/Taipei' },
   newtaipei: { name: '新北市', longitude: 121.4628, timeZone: 'Asia/Taipei' },
+  keelung: { name: '基隆市', longitude: 121.7419, timeZone: 'Asia/Taipei' },
   taoyuan: { name: '桃園市', longitude: 121.301, timeZone: 'Asia/Taipei' },
   hsinchu: { name: '新竹市', longitude: 120.9675, timeZone: 'Asia/Taipei' },
+  hsinchucounty: { name: '新竹縣', longitude: 121.0129, timeZone: 'Asia/Taipei' },
+  miaoli: { name: '苗栗縣', longitude: 120.8214, timeZone: 'Asia/Taipei' },
   taichung: { name: '臺中市', longitude: 120.6736, timeZone: 'Asia/Taipei' },
   changhua: { name: '彰化縣', longitude: 120.5161, timeZone: 'Asia/Taipei' },
+  nantou: { name: '南投縣', longitude: 120.6869, timeZone: 'Asia/Taipei' },
+  yunlin: { name: '雲林縣', longitude: 120.5313, timeZone: 'Asia/Taipei' },
   chiayi: { name: '嘉義市', longitude: 120.4491, timeZone: 'Asia/Taipei' },
+  chiayicounty: { name: '嘉義縣', longitude: 120.2929, timeZone: 'Asia/Taipei' },
   tainan: { name: '臺南市', longitude: 120.227, timeZone: 'Asia/Taipei' },
   kaohsiung: { name: '高雄市', longitude: 120.3014, timeZone: 'Asia/Taipei' },
   pingtung: { name: '屏東縣', longitude: 120.4879, timeZone: 'Asia/Taipei' },
@@ -28,6 +34,7 @@ const TAIWAN_CITIES = {
   taitung: { name: '臺東縣', longitude: 121.1438, timeZone: 'Asia/Taipei' },
   penghu: { name: '澎湖縣', longitude: 119.5793, timeZone: 'Asia/Taipei' },
   kinmen: { name: '金門縣', longitude: 118.3225, timeZone: 'Asia/Taipei' },
+  lienchiang: { name: '連江縣（馬祖）', longitude: 119.9516, timeZone: 'Asia/Taipei' },
 };
 
 let _mingoraPromise = null;
