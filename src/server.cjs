@@ -93,7 +93,7 @@ async function readJsonBody(req, maxBytes = 512 * 1024) {
   }
 }
 
-function serveStatic(res, urlPath) {
+function serveStatic(res, urlPath, headOnly = false) {
   const routeAlias = urlPath === '/' ? 'index.html' : urlPath === '/privacy' ? 'privacy.html' : urlPath === '/terms' ? 'terms.html' : urlPath.replace(/^\/+/, '');
   const resolved = path.resolve(WEB_DIR, routeAlias);
   if (!resolved.startsWith(WEB_DIR + path.sep) && resolved !== path.join(WEB_DIR, 'index.html')) {
@@ -122,7 +122,7 @@ function serveStatic(res, urlPath) {
     'Content-Length': data.length,
     'Cache-Control': cacheControl,
   });
-  res.end(data);
+  res.end(headOnly ? undefined : data);
 }
 
 function hourToZiweiTimeIndex(timeStr) {
@@ -628,8 +628,8 @@ function createAppServer({ publicMode = false } = {}) {
         return;
       }
 
-      if (req.method === 'GET') {
-        serveStatic(res, pathname);
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        serveStatic(res, pathname, req.method === 'HEAD');
         return;
       }
 
