@@ -421,8 +421,9 @@ function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
 function createAppServer({ publicMode = false } = {}) {
   const isPublic = Boolean(publicMode) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
   const checkApiLimit = createRateLimiter({ windowMs: 60000, maxHits: isPublic ? 50 : 300 });
+  const freeDailyMax = Number(process.env.SMART_FOLLOWUP_PER_IP || 5);
   const consumeFreeAiQuota = createDailyQuotaTracker({
-    maxPerIp: Number(process.env.SMART_FOLLOWUP_PER_IP || 5),
+    maxPerIp: freeDailyMax,
     maxGlobal: Number(process.env.SMART_FOLLOWUP_DAILY_CAP || 150),
   });
 
@@ -560,7 +561,7 @@ function createAppServer({ publicMode = false } = {}) {
         }
         // In public mode, refuse to charge/consume paid unlock codes if the dedicated AI engine is unavailable!
         if (isPublic && !getPremiumLlmConfig().configured) {
-          sendJson(res, 503, { ok: false, error: '專屬 AI 深度詳批引擎目前未上線，本次未扣除您的解鎖碼次數，請稍後再試' });
+          sendJson(res, 503, { ok: false, error: '深度詳批服務目前維護中，本次未扣除您的解鎖碼次數，請稍後再試' });
           return;
         }
         // Atomic reserve/consume BEFORE expensive LLM generation to prevent concurrent double-spend
@@ -685,7 +686,7 @@ function createAppServer({ publicMode = false } = {}) {
                 data.remainingFreeAi = quota.remaining;
               }
             } else {
-              data.quotaNote = '今日免費 AI 解卦額度已用完，以下提供正統本卦、動爻與變卦象義參考。';
+              data.quotaNote = '今日免費解卦直答次數已用完，以下提供正統本卦、動爻與變卦象義參考。';
             }
           }
         }
@@ -785,7 +786,7 @@ function createAppServer({ publicMode = false } = {}) {
               sendJson(res, 200, {
                 ok: true,
                 mode: 'smart-ai',
-                reply: `${smart.reply}\n\n---\n*本回覆依你的精準命盤針對提問即時解析（今日尚餘 ${quota.remaining} 次免費 AI 直球追問；如需 1,500 字五章完整逐季攻略可於下方免費分享解鎖）。*`,
+                reply: `${smart.reply}\n\n---\n*本回覆依你的精準命盤針對提問即時解析（今日尚餘 ${quota.remaining} 次免費追問；如需 1,500 字五章完整逐季攻略可於下方免費分享解鎖）。*`,
                 remainingFreeAi: quota.remaining,
                 suggestions: fallbackHints.suggestions || [],
               });
@@ -802,7 +803,7 @@ function createAppServer({ publicMode = false } = {}) {
             almanac: context.almanac || null,
           });
           if (smartQuotaExhausted) {
-            out.reply = `> 今日 3 次免費 AI 直球追問已用完，以下先列出與你提問相關的基礎宮位資料；若想針對這個具體問題獲得完整 1,500 字深度解答，請使用下方「分享免費解鎖 1 次」或單次解鎖碼。\n\n${out.reply}`;
+            out.reply = `> 今日 ${freeDailyMax} 次免費命盤追問已用完，以下先列出與你提問相關的基礎宮位資料；若想針對這個具體問題獲得完整 1,500 字深度解答，請使用下方「分享免費解鎖 1 次」或單次解鎖碼。\n\n${out.reply}`;
           }
           sendJson(res, 200, { ok: true, ...out });
           return;
@@ -816,7 +817,7 @@ function createAppServer({ publicMode = false } = {}) {
       if (req.method === 'POST' && pathname === '/api/almanac/search') {
         const body = await readJsonBody(req);
         const event = body.event || 'wedding';
-        if (!SUPPORTED_EVENTS.includes(event)) throw new Error('Unsupported event: ' + event);
+        if (!SUPPORTED_EVENTS.includes(event)) throw new Error('不支援的擇日事由：' + event);
         const release = await HEAVY_WORK_GATE.acquire();
         try {
           const report = rangeReport({

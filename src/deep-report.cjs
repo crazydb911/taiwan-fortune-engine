@@ -238,7 +238,7 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
   const cfg = getPremiumLlmConfig();
   if (!cfg.configured) {
     if (requireAi) {
-      const err = new Error('專屬 AI 深度詳批引擎目前維護中，本次未扣除您的解鎖碼次數，請稍後再試');
+      const err = new Error('深度詳批服務目前維護中，本次未扣除您的解鎖碼次數，請稍後再試');
       err.statusCode = 503;
       throw err;
     }
@@ -301,7 +301,9 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
       });
       if (!resp.ok) {
         const errText = await resp.text().catch(() => '');
-        throw new Error(`深度詳批引擎暫時無法連線（HTTP ${resp.status}：${errText.slice(0, 120)}）`);
+        const err = new Error(`深度詳批服務暫時忙碌（狀態碼 ${resp.status}），本次未扣除您的解鎖碼次數，請稍後再試`);
+        err.statusCode = 503;
+        throw err;
       }
       const data = await resp.json();
       const choice = data.choices?.[0] || {};
@@ -311,7 +313,7 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
       // Strip optional reasoning/think blocks — NEVER substitute reasoning_content as paid report body!
       content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
       if (!content) {
-        const err = new Error('深度詳批模型未回傳有效正文，本次未扣除您的解鎖碼次數，請稍後重試');
+        const err = new Error('深度詳批報告生成中斷，本次未扣除您的解鎖碼次數，請稍後重試');
         err.statusCode = 503;
         throw err;
       }

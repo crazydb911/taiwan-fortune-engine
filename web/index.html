@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5.1.2" />
+  <link rel="stylesheet" href="/styles.css?v=5.2.0" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -63,11 +63,11 @@
         </div>
 
         <h1 class="display-title">此刻，看懂你的命盤與流年</h1>
-        <p class="lead-copy">有別於直接問 ChatGPT 常把八字和紫微排錯，這裡先依你的台灣出生地精準校對命盤，再直白為你解讀。</p>
+        <p class="lead-copy">依台灣出生地校正真太陽時，為你定出準確的八字與紫微本命盤，用清澈直白的現代語言看懂流年與抉擇。</p>
 
         <div class="proof-pills" aria-label="特色優勢">
-          <span class="proof-pill">不排錯命盤</span>
-          <span class="proof-pill">直白講真話</span>
+          <span class="proof-pill">真太陽時校準</span>
+          <span class="proof-pill">實話解盤</span>
           <span class="proof-pill">不存個資</span>
         </div>
 
@@ -106,7 +106,7 @@
 
           <button type="button" class="topic-row" data-topic="synastry">
             <span>
-              <span class="topic-title">雙人契合合盤 <span class="topic-badge">HOT</span></span>
+              <span class="topic-title">雙人契合合盤 <span class="topic-badge">人氣</span></span>
               <span class="topic-desc">情侶、曖昧或合夥八字紫微契合實測與圖卡</span>
             </span>
             <svg class="row-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -143,7 +143,7 @@
         </button>
 
         <h1 class="display-title" id="birthStepHeading">輸入你的出生時間</h1>
-        <p class="lead-copy">依你的台灣出生縣市自動校準太陽時間，一次算出精準的八字與紫微命盤。</p>
+        <p class="lead-copy">依出生縣市自動校正當地太陽時，同步排定八字四柱與紫微十二宮。</p>
 
         <form class="sheet" id="birthForm">
           <div class="coord-strip">
@@ -184,7 +184,7 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-primary" id="birthSubmitBtn">立即排盤看解析</button>
+          <button type="submit" class="btn-primary" id="birthSubmitBtn">開始排盤解讀</button>
           <p class="quiet-note">僅於主機記憶體即時運算，算完即釋放、絕不寫入資料庫（八字採出生地真太陽時，紫微採標準時辰對照）。</p>
         </form>
       </section>
@@ -207,7 +207,7 @@
           <div class="reading-prose" id="primaryReading"></div>
 
           <div class="action-row">
-            <button type="button" class="btn-outline" id="downloadCardBtn">產生分享圖卡（存相簿）</button>
+            <button type="button" class="btn-outline" id="downloadCardBtn">保存命盤圖卡</button>
             <button type="button" class="btn-outline" id="copySummaryBtn">複製命盤摘要</button>
             <button type="button" class="btn-outline" id="editBirthBtn">調整生日</button>
           </div>
@@ -215,13 +215,13 @@
 
         <!-- 互動追問區 -->
         <section class="followup-section">
-          <h2 class="section-heading">直接問你的具體煩惱（每日免費 5 次 AI 直球解讀）</h2>
+          <h2 class="section-heading">依盤問事 · 每日 5 次免費細問</h2>
           <div class="chat-thread" id="chatThread"></div>
 
           <div class="prompt-list" id="followupPrompts"></div>
 
           <form class="ask-bar" id="followupForm">
-            <input type="text" id="followupInput" placeholder="直接問具體的事（如：今年去日本工作有機會嗎？）" autocomplete="off" />
+            <input type="text" id="followupInput" placeholder="寫下你想細問的事（如：今年適合轉職或外派嗎？）" autocomplete="off" />
             <button type="submit" id="followupSendBtn">提問</button>
           </form>
 
@@ -258,71 +258,71 @@
         <section class="premium-card" id="deepUnlockCardReading">
           <div class="premium-head">
             <div>
-              <span class="premium-badge">專屬深度詳批 · 完整五章</span>
-              <h2 class="premium-title">單次解鎖專屬深度 AI 詳批</h2>
+              <span class="premium-badge">深度命書 · 完整五章</span>
+              <h2 class="premium-title">解鎖個人深度詳批</h2>
             </div>
             <span class="premium-price mono" id="readingPriceLabel">NT$99 單次解鎖 · 免訂閱</span>
           </div>
 
           <div class="locked-preview" id="readingLockedPreview">
-            <div class="locked-preview-lead" id="readingPreviewLead">已對好你的真實八字與紫微四化，準備寫出專屬 1,500 字深度報告。</div>
+            <div class="locked-preview-lead" id="readingPreviewLead">已對好你的真實八字與紫微四化，準備撰寫專屬 1,500 字深度命書。</div>
             <div class="locked-blur-lines" aria-hidden="true">
               <span>真正卡住你的不是運氣，而是本命宮與流年四化在第三季交會時產生的決策盲點，若此時硬碰硬容易錯失關鍵窗口…</span>
               <span>建議在農曆夏末前先穩住核心現金流與感情界線，這三件具體行動將決定你未來兩年的走勢分水嶺…</span>
             </div>
-            <div class="locked-pill">輸入解鎖碼後即時生成（約 25–50 秒），完成可一鍵複製保存</div>
+            <div class="locked-pill">解鎖後即時依盤撰寫（約 30 秒），完成可一鍵複製留存</div>
           </div>
 
           <div class="compare-mini">
             <div class="compare-row">
-              <span class="compare-tag muted">直接問 ChatGPT</span>
-              <span>常把出生時辰與紫微主星排錯，回覆偏討好雞湯</span>
+              <span class="compare-tag muted">一般對話工具</span>
+              <span>易將農曆、真太陽時與星曜排偏，回覆流於空泛安慰</span>
             </div>
             <div class="compare-row">
-              <span class="compare-tag free">本站免費版</span>
-              <span>精準排盤＋各宮位免費白話解讀</span>
+              <span class="compare-tag free">免費排盤</span>
+              <span>精準八字紫微定盤＋各宮位白話導讀</span>
             </div>
             <div class="compare-row highlight">
-              <span class="compare-tag pro">NT$99 深度詳批</span>
-              <span>依真實命盤＋針對你煩惱的事，寫出 1,500 字逐季實話攻略</span>
+              <span class="compare-tag pro">完整詳批</span>
+              <span>依真實盤面與所問之事，撰寫 1,500 字逐季實話策論</span>
             </div>
           </div>
 
           <div class="share-unlock-bar">
-            <button type="button" class="btn-share-free" id="readingShareFreeBtn">分享網站給好友，免費解鎖 1 次詳批</button>
-            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享到 LINE／Threads 後自動填入專屬解鎖碼</span>
+            <button type="button" class="btn-share-free" id="readingShareFreeBtn">分享給親友，獲贈 1 次深度詳批</button>
+            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享至 LINE／Threads 後自動填入專屬解鎖碼</span>
           </div>
 
           <form class="unlock-form" id="readingUnlockForm">
-            <input type="text" id="readingUnlockQuestion" placeholder="想聚焦的問題（選填，如：今年適合轉職嗎？）" maxlength="200" />
+            <input type="text" id="readingUnlockQuestion" placeholder="想聚焦細問的事（選填，如：今年適合轉職嗎？）" maxlength="200" />
             <div class="unlock-row">
               <input type="text" id="readingUnlockCode" class="mono" placeholder="輸入解鎖碼（如 STAR-XXXX-XXXX）" autocomplete="off" required />
-              <button type="submit" class="btn-primary unlock-submit" id="readingUnlockBtn">解鎖詳批</button>
+              <button type="submit" class="btn-primary unlock-submit" id="readingUnlockBtn">開啟詳批</button>
             </div>
           </form>
           <div class="action-row" style="margin-top:12px;">
-            <a class="btn-gold hidden" id="readingCheckoutLink" target="_blank" rel="noopener noreferrer">前往 Portaly 購買單次解鎖碼（NT$99）→</a>
+            <a class="btn-gold hidden" id="readingCheckoutLink" target="_blank" rel="noopener noreferrer">取得單次解鎖碼（NT$99）→</a>
             <button type="button" class="btn-outline hidden" id="readingCopyDeepBtn">一鍵複製完整報告</button>
             <button type="button" class="btn-outline hidden" id="readingDownloadDeepBtn">電腦下載文字檔</button>
           </div>
-          <p class="quiet-note" style="margin-top:8px;">付款後將 Portaly 訂單編號貼至 LINE 官方帳號 <strong>@101dtvzo</strong>，0 秒自動領取解鎖碼。</p>
+          <p class="quiet-note" style="margin-top:8px;">付款後將訂單編號傳至 LINE 官方帳號 <strong>@101dtvzo</strong>，系統即時自動核發解鎖碼。</p>
           <p class="quiet-note" id="readingUnlockStatus"></p>
           <div class="deep-report-box reading-prose hidden" id="readingDeepOutput"></div>
         </section>
 
         <!-- 可展開深度星盤 -->
         <details class="chart-drawer" id="ziweiDrawer">
-          <summary>展開紫微十二宮命盤（點擊看各宮互動）</summary>
+          <summary>紫微十二宮命盤</summary>
           <div class="drawer-body" id="ziweiDrawerBody"></div>
         </details>
 
         <details class="chart-drawer" id="baziDrawer">
-          <summary>展開八字五行強弱與十年大運</summary>
+          <summary>八字五行強弱與十年大運</summary>
           <div class="drawer-body" id="baziDrawerBody"></div>
         </details>
 
         <div class="action-row" style="margin-top:18px;">
-          <button type="button" class="btn-outline" id="carryToAlmanacBtn">帶入年日支執行台灣擇日</button>
+          <button type="button" class="btn-outline" id="carryToAlmanacBtn">以此命盤挑吉日</button>
         </div>
 
         <aside class="sponsor-slot hidden" id="adSlotReading" aria-label="贊助廣告">
@@ -366,7 +366,7 @@
           </div>
 
           <details class="chart-drawer" style="margin-top:8px;">
-            <summary style="font-size:14px;">進階避沖條件（生肖／日支／女命大利月）</summary>
+            <summary style="font-size:14px;">進階避沖條件（生肖・日支・大利月）</summary>
             <div class="drawer-body">
               <div class="field">
                 <label>當事人年支／生肖避沖</label>
@@ -397,7 +397,7 @@
             </div>
           </details>
 
-          <button type="submit" class="btn-primary" id="almSubmitBtn">幫我挑吉日</button>
+          <button type="submit" class="btn-primary" id="almSubmitBtn">查尋吉日</button>
         </form>
 
         <div id="almanacSummary" class="quiet-note mono" style="margin-top:16px;"></div>
@@ -419,7 +419,7 @@
             <label for="lotQuestion">心中所問</label>
             <input type="text" id="lotQuestion" placeholder="例如：今年會換工作嗎？這段曖昧有結果嗎？" maxlength="120" />
           </div>
-          <button type="button" class="btn-primary" id="drawLotBtn" style="margin-top:8px;">啟動六爻起卦</button>
+          <button type="button" class="btn-primary" id="drawLotBtn" style="margin-top:8px;">靜心起卦</button>
         </div>
 
         <!-- 真實三枚銅錢六爻擲卦儀式動畫舞台 -->
@@ -444,8 +444,8 @@
           返回開題
         </button>
 
-        <h1 class="display-title">雙人星曆契合合盤</h1>
-        <p class="lead-copy">交叉比對兩人八字日主、配偶宮互動、五行互補與紫微夫妻宮，並生成隱藏生日的質感分享圖卡。</p>
+        <h1 class="display-title">雙人合盤</h1>
+        <p class="lead-copy">交叉比對兩人八字日主、配偶宮互動、五行互補與紫微夫妻宮，並可保存隱去生辰的質感圖卡。</p>
 
         <form class="sheet" id="synastryForm">
           <div class="field">
@@ -459,10 +459,10 @@
 
           <div class="synastry-grid">
             <div class="person-box">
-              <div class="person-box-head">你（甲方）</div>
+              <div class="person-box-head">你</div>
               <div class="field">
                 <label for="synNameA">暱稱（選填）</label>
-                <input type="text" id="synNameA" placeholder="甲方" maxlength="12" />
+                <input type="text" id="synNameA" placeholder="你的暱稱（如：小明）" maxlength="12" />
               </div>
               <div class="field-row">
                 <div class="field">
@@ -490,10 +490,10 @@
             </div>
 
             <div class="person-box">
-              <div class="person-box-head">對方（乙方）</div>
+              <div class="person-box-head">對方</div>
               <div class="field">
                 <label for="synNameB">暱稱（選填）</label>
-                <input type="text" id="synNameB" placeholder="乙方" maxlength="12" />
+                <input type="text" id="synNameB" placeholder="對方暱稱（如：小美）" maxlength="12" />
               </div>
               <div class="field-row">
                 <div class="field">
@@ -521,7 +521,7 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-primary" id="synSubmitBtn">立即測雙人契合度</button>
+          <button type="submit" class="btn-primary" id="synSubmitBtn">開啟雙人合盤</button>
           <p class="quiet-note">僅供即時演算，分享圖卡會自動隱去雙方出生日期與時辰。</p>
         </form>
 
@@ -530,8 +530,8 @@
         <section class="premium-card hidden" id="deepUnlockCardSynastry">
           <div class="premium-head">
             <div>
-              <span class="premium-badge">雙人深度合盤 · 實話拆解</span>
-              <h2 class="premium-title">解鎖雙人深度契合詳批報告</h2>
+              <span class="premium-badge">雙人合盤 · 深度詳批</span>
+              <h2 class="premium-title">解鎖雙人深度合盤詳批</h2>
             </div>
             <span class="premium-price mono" id="synPriceLabel">NT$99 單次解鎖 · 免訂閱</span>
           </div>
@@ -542,27 +542,27 @@
               <span>這段關係表面契合，但壓力來臨時兩人的處理節奏完全相反——一方傾向沉默消化、另一方急於要答案，最容易在這裡消耗感情…</span>
               <span>避開冷戰與誤判的三個具體分工界線，以及今年感情／合作最關鍵的升溫與磨合時間點已整理完成…</span>
             </div>
-            <div class="locked-pill">依據雙方真實命盤直白解析，不講空洞雞湯</div>
+            <div class="locked-pill">依據雙方真實命盤直白解析，不講空洞套話</div>
           </div>
 
           <div class="share-unlock-bar">
-            <button type="button" class="btn-share-free" id="synShareFreeBtn">分享給對象或好友，免費解鎖 1 次雙人詳批</button>
-            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享到 LINE／Threads 後自動填入專屬解鎖碼</span>
+            <button type="button" class="btn-share-free" id="synShareFreeBtn">分享給對象或好友，獲贈 1 次雙人詳批</button>
+            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享至 LINE／Threads 後自動填入專屬解鎖碼</span>
           </div>
 
           <form class="unlock-form" id="synUnlockForm">
-            <input type="text" id="synUnlockQuestion" placeholder="想問兩人的問題（選填，如：適合一起創業嗎？）" maxlength="200" />
+            <input type="text" id="synUnlockQuestion" placeholder="想問兩人的事（選填，如：適合一起創業嗎？）" maxlength="200" />
             <div class="unlock-row">
               <input type="text" id="synUnlockCode" class="mono" placeholder="輸入解鎖碼（如 STAR-XXXX-XXXX）" autocomplete="off" required />
-              <button type="submit" class="btn-primary unlock-submit" id="synUnlockBtn">解鎖雙人詳批</button>
+              <button type="submit" class="btn-primary unlock-submit" id="synUnlockBtn">開啟雙人詳批</button>
             </div>
           </form>
           <div class="action-row" style="margin-top:12px;">
-            <a class="btn-gold hidden" id="synCheckoutLink" target="_blank" rel="noopener noreferrer">前往 Portaly 購買單次解鎖碼（NT$99）→</a>
+            <a class="btn-gold hidden" id="synCheckoutLink" target="_blank" rel="noopener noreferrer">取得單次解鎖碼（NT$99）→</a>
             <button type="button" class="btn-outline hidden" id="synCopyDeepBtn">一鍵複製雙人報告</button>
             <button type="button" class="btn-outline hidden" id="synDownloadDeepBtn">電腦下載文字檔</button>
           </div>
-          <p class="quiet-note" style="margin-top:8px;">付款後將 Portaly 訂單編號貼至 LINE 官方帳號 <strong>@101dtvzo</strong>，0 秒自動領取解鎖碼。</p>
+          <p class="quiet-note" style="margin-top:8px;">付款後將訂單編號傳至 LINE 官方帳號 <strong>@101dtvzo</strong>，系統即時自動核發解鎖碼。</p>
           <p class="quiet-note" id="synUnlockStatus"></p>
           <div class="deep-report-box reading-prose hidden" id="synDeepOutput"></div>
         </section>
@@ -574,7 +574,7 @@
       <div class="footer-links">
         <a href="/privacy">隱私權政策</a>
         <a href="/terms">服務條款與免責</a>
-        <a href="https://github.com/crazydb911/taiwan-fortune-engine" target="_blank" rel="noopener noreferrer">開源引擎出處</a>
+        <a href="https://github.com/crazydb911/taiwan-fortune-engine" target="_blank" rel="noopener noreferrer">開源曆法出處</a>
       </div>
     </footer>
   </div>
@@ -598,6 +598,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=5.1.2"></script>
+  <script src="/app.js?v=5.2.0"></script>
 </body>
 </html>

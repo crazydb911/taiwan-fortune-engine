@@ -105,7 +105,7 @@ function getHoliday(date) {
   }
   if (day === 0 || day === 6) {
     names.push({
-      name: '週休二日（假設）',
+      name: '週末例假日',
       certainty: 'weekly-schedule',
       scope: '僅週休二日者',
     });

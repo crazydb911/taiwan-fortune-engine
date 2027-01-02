@@ -588,6 +588,17 @@ async function init() {
     initAdSense(state.adsense);
     applyMonetizationConfig(state.monetization);
 
+    // Default almanac search range to today .. +45 days (Taiwan local date)
+    const almFromEl = document.getElementById('almFrom');
+    const almToEl = document.getElementById('almTo');
+    if (almFromEl && almToEl) {
+      const fmtTwDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(d);
+      const today = new Date();
+      const plus45 = new Date(today.getTime() + 45 * 86400000);
+      almFromEl.value = fmtTwDate(today);
+      almToEl.value = fmtTwDate(plus45);
+    }
+
     if (window.location.hash === '#almanac') {
       showView('almanac');
       runAlmanacSearch();
@@ -597,7 +608,7 @@ async function init() {
       openSynastryView();
     }
   } catch {
-    document.getElementById('telemetryEngine').textContent = 'OFFLINE';
+    document.getElementById('telemetryEngine').textContent = '連線異常';
   }
 }
 
@@ -606,7 +617,7 @@ async function init() {
 async function computeProfileAndShowReading() {
   const btn = document.getElementById('birthSubmitBtn');
   btn.disabled = true;
-  btn.textContent = '正在精準排盤與解讀中…';
+  btn.textContent = '正在校準太陽時並排盤…';
   pulseCosmos(1.8);
   try {
     const date = document.getElementById('birthDate').value;
@@ -640,7 +651,7 @@ async function computeProfileAndShowReading() {
     alert(`排盤失敗：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = '立即排盤看解析';
+    btn.textContent = '開始排盤解讀';
   }
 }
 
@@ -1186,7 +1197,7 @@ async function runAlmanacSearch() {
     const c = res.report.counts || {};
     const topCount = (c['candidate-dual-almanac'] || 0) + (c['candidate-proxy-only'] || 0) + (c['candidate-single-source'] || 0);
     const reviewCount = c['needs-review'] || 0;
-    document.getElementById('almanacSummary').textContent = `共掃描 ${res.report.checkedDays} 天 · 特選吉日 ${topCount} 天 · 次選參考 ${reviewCount} 天`;
+    document.getElementById('almanacSummary').textContent = `共檢視 ${res.report.checkedDays} 日 · 佳選吉日 ${topCount} 日 · 參考次選 ${reviewCount} 日`;
 
     listEl.innerHTML = res.report.ranked
       .map((x) => {
@@ -1242,7 +1253,7 @@ async function runAlmanacSearch() {
               ${extraNotes.length ? `<div style="color:var(--amber);margin-top:4px;">${esc(extraNotes.join(' ｜ '))}</div>` : ''}
             </div>
             <div style="margin-top:12px;">
-              <button type="button" class="text-link alm-hours-btn" data-date="${esc(x.date)}">展開當日十二時辰吉凶</button>
+              <button type="button" class="text-link alm-hours-btn" data-date="${esc(x.date)}">查看當日十二時辰吉凶</button>
               <div class="hidden" id="alm-hrs-${esc(x.date)}"></div>
             </div>
           </article>
@@ -1257,7 +1268,7 @@ async function runAlmanacSearch() {
     listEl.innerHTML = `<div class="sheet">查詢失敗：${esc(err.message)}</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = '幫我挑吉日';
+    btn.textContent = '查尋吉日';
   }
 }
 
@@ -1266,7 +1277,7 @@ async function toggleAlmanacHours(btn) {
   const box = document.getElementById(`alm-hrs-${date}`);
   if (!box.classList.contains('hidden')) {
     box.classList.add('hidden');
-    btn.textContent = '展開當日十二時辰吉凶';
+    btn.textContent = '查看當日十二時辰吉凶';
     return;
   }
   box.classList.remove('hidden');
@@ -1540,7 +1551,7 @@ async function runDrawLot() {
   window.addEventListener('pagehide', cancel, { once: true });
   try {
     btn.disabled = true;
-    btn.textContent = '銅錢起卦中…';
+    btn.textContent = '擲錢定象中…';
     card.classList.add('hidden');
     stage.classList.remove('hidden');
     badge.textContent = '感應天象中…';
@@ -1728,7 +1739,7 @@ async function runDrawLot() {
       activeCast = null;
       stage.classList.add('hidden');
       btn.disabled = false;
-      btn.textContent = '啟動六爻起卦';
+      btn.textContent = '靜心起卦';
     }
   }
 }
@@ -1780,7 +1791,7 @@ function initSynastryBindings() {
 async function runSynastry() {
   const btn = document.getElementById('synSubmitBtn');
   btn.disabled = true;
-  btn.textContent = '正在比對兩人八字與紫微命盤…';
+  btn.textContent = '正在比對兩人本命盤…';
   pulseCosmos(1.8);
   try {
     const res = await api('/api/synastry', {
@@ -1809,7 +1820,7 @@ async function runSynastry() {
     alert(`雙人合盤失敗：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = '立即測雙人契合度';
+    btn.textContent = '開啟雙人合盤';
   }
 }
 
@@ -2167,8 +2178,8 @@ function initDeepUnlockBindings() {
 
       btn.disabled = true;
       const oldText = btn.textContent;
-      btn.textContent = 'AI 深度詳批生成中…';
-      status.textContent = '正在連線專屬大模型深度推演（約需 20–45 秒，請勿關閉視窗）…';
+      btn.textContent = '依盤撰寫詳批中…';
+      status.textContent = '正在依你的本命盤逐章推演撰寫（約需 30 秒，請稍候片刻）…';
       pulseCosmos(1.6);
 
       try {
@@ -2189,8 +2200,7 @@ function initDeepUnlockBindings() {
         if (kind === 'synastry') state.lastSynDeepReport = res.report;
         else state.lastDeepReport = res.report;
 
-        const engTag = res.engine === 'premium-ai' ? '專屬 AI 深度解讀' : '完整規則詳批引擎';
-        status.textContent = `解鎖成功！已由${engTag}完成報告（此碼剩餘次數：${res.remainingUses}；點下方可一鍵複製到備忘錄或 LINE）。`;
+        status.textContent = `詳批已成篇（此碼尚餘 ${res.remainingUses} 次；可一鍵複製留存）。`;
         out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } catch (err) {
         status.textContent = `無法解鎖：${err.message}`;

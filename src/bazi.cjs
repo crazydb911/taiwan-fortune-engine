@@ -47,11 +47,11 @@ function loadMingora() {
 
 function parseTime(timeStr) {
   const tm = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(timeStr || ''));
-  if (!tm) throw new Error('Invalid time format (expected HH:mm or HH:mm:ss): ' + timeStr);
+  if (!tm) throw new Error('出生時間格式不正確，請重新選擇時間');
   const hour = Number(tm[1]);
   const minute = Number(tm[2]);
   const second = tm[3] ? Number(tm[3]) : 0;
-  if (hour > 23 || minute > 59 || second > 59) throw new Error('Time out of range: ' + timeStr);
+  if (hour > 23 || minute > 59 || second > 59) throw new Error('出生時間超出合理範圍，請重新選擇');
   return { hour, minute, second };
 }
 

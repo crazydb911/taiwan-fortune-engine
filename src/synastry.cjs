@@ -326,8 +326,8 @@ async function calculateSynastry({ personA, personB, relationType = 'love' } = {
       complementarity: comp.score,
       palaceSynergy: zw.score,
     },
-    personA: { ...a, label: a.label || '甲方' },
-    personB: { ...b, label: b.label || '乙方' },
+    personA: { ...a, label: a.label || '你' },
+    personB: { ...b, label: b.label || '對方' },
     analysis: {
       dayMaster: dm,
       dayBranch: dayBranchCheck,
