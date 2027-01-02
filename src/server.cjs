@@ -23,7 +23,7 @@ const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
 const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode, issueShareUnlockCode } = require('./unlock.cjs');
-const { generateDeepReport, generateSmartFollowup, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
+const { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
 const HEAVY_WORK_GATE = new Semaphore(2, 24);
@@ -634,9 +634,26 @@ function createAppServer({ publicMode = false } = {}) {
       if ((req.method === 'POST' || req.method === 'GET') && pathname === '/api/divination/draw') {
         const body = req.method === 'POST' ? await readJsonBody(req) : {};
         const topic = body.topic || parsed.searchParams.get('topic') || 'overview';
-        const question = body.question || parsed.searchParams.get('question') || '';
+        const question = String(body.question || parsed.searchParams.get('question') || '').trim();
         const seed = body.seed || parsed.searchParams.get('seed') || null;
-        const data = drawDailyLot({ topic, question, seed });
+        const ip = getClientIp(req);
+        const clientKey = crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16);
+        const data = drawDailyLot({ topic, question, seed, clientKey });
+
+        // If user asked a concrete question, let M5 Max directly interpret THIS hexagram for THAT question (cached per day+question!)
+        if (question && !seed && getPremiumLlmConfig().configured) {
+          const aiRes = await interpretDivinationWithAi({
+            hexagram: data.hexagram,
+            movingYao: data.movingYao,
+            topic: data.topic,
+            question,
+            lockedDate: data.lockedDate,
+          });
+          if (aiRes && aiRes.reply) {
+            data.directAnswer = aiRes.reply;
+            data.aiInterpreted = true;
+          }
+        }
         sendJson(res, 200, { ok: true, data });
         return;
       }
@@ -709,9 +726,12 @@ function createAppServer({ publicMode = false } = {}) {
           [...messages].reverse().find((m) => m && m.role === 'user')?.content || String(body.question || '');
 
         // Direct smart AI Q&A for specific user follow-up questions (server-controlled M5 Max endpoint, 3 free/IP/day)
+        let smartQuotaExhausted = false;
         if (body.smartFollowup && (context.bazi || context.ziwei) && getPremiumLlmConfig().configured) {
           const quota = consumeSmartFollowup(getClientIp(req));
-          if (quota.allowed) {
+          if (!quota.allowed) {
+            smartQuotaExhausted = true;
+          } else {
             const smart = await generateSmartFollowup({
               question: lastUserMsg,
               bazi: context.bazi || null,
@@ -744,6 +764,9 @@ function createAppServer({ publicMode = false } = {}) {
             ziwei: context.ziwei || null,
             almanac: context.almanac || null,
           });
+          if (smartQuotaExhausted) {
+            out.reply = `> 今日 3 次免費 AI 直球追問已用完，以下先列出與你提問相關的基礎宮位資料；若想針對這個具體問題獲得完整 1,500 字深度解答，請使用下方「分享免費解鎖 1 次」或單次解鎖碼。\n\n${out.reply}`;
+          }
           sendJson(res, 200, { ok: true, ...out });
           return;
         }

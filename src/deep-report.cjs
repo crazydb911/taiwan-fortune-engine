@@ -12,6 +12,72 @@ const { normalizeProseTrad } = require('./trad.cjs');
 
 const PREMIUM_AI_GATE = new Semaphore(1, 6);
 const FOLLOWUP_AI_GATE = new Semaphore(2, 12);
+const DIVINATION_AI_CACHE = new Map();
+
+async function interpretDivinationWithAi({ hexagram, movingYao, topic, question, lockedDate }) {
+  const q = String(question || '').trim().slice(0, 120);
+  if (!q) return null;
+  const cacheKey = `${lockedDate}|${hexagram.code}|${movingYao?.index || 1}|${q.toLowerCase()}`;
+  if (DIVINATION_AI_CACHE.has(cacheKey)) {
+    return { cached: true, reply: DIVINATION_AI_CACHE.get(cacheKey) };
+  }
+  const cfg = getPremiumLlmConfig();
+  if (!cfg.configured) return null;
+
+  const release = await FOLLOWUP_AI_GATE.acquire();
+  try {
+    if (DIVINATION_AI_CACHE.has(cacheKey)) {
+      return { cached: true, reply: DIVINATION_AI_CACHE.get(cacheKey) };
+    }
+    const systemPrompt = [
+      '你是台灣講真話、精準俐落的易經解卦老師，一律使用繁體中文（台灣口語），禁止輸出思考過程。',
+      `本卦：${hexagram.name}（${hexagram.level}）｜${movingYao?.label || '初爻動'}｜卦旨：${hexagram.verdict}`,
+      `所問面向：${topic}`,
+      '規則：1) 第一句就直接正面回答使用者問的那件事（會不會/有機會嗎/該怎麼選），絕不可迴避問題或只抄通用卦辭。2) 簡要扣合本卦與動爻說明關鍵轉折點。3) 140-200字內收尾，給 1 個今天可做的小行動。',
+    ].join('\n');
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: `/no_think\n我心中想問：${q}` },
+          ],
+          temperature: 0.45,
+          max_tokens: 360,
+          chat_template_kwargs: { enable_thinking: false },
+          stream: false,
+        }),
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      const msg = data.choices?.[0]?.message || {};
+      let content = String(msg.content || '').trim().replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!content) return null;
+      const clean = normalizeProseTrad(content);
+      DIVINATION_AI_CACHE.set(cacheKey, clean);
+      if (DIVINATION_AI_CACHE.size > 300) {
+        DIVINATION_AI_CACHE.delete(DIVINATION_AI_CACHE.keys().next().value);
+      }
+      return { cached: false, reply: clean };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  } finally {
+    release();
+  }
+}
 
 function buildCompactChartBrief({ bazi = null, ziwei = null }) {
   const parts = [];
@@ -238,4 +304,4 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
   }
 }
 
-module.exports = { generateDeepReport, generateSmartFollowup, getPremiumLlmConfig, PREMIUM_AI_GATE, FOLLOWUP_AI_GATE };
+module.exports = { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getPremiumLlmConfig, PREMIUM_AI_GATE, FOLLOWUP_AI_GATE };

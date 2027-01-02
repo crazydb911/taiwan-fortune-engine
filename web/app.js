@@ -430,6 +430,17 @@ async function init() {
   renderBranchButtons('almYearBranches', state.almYearSet);
   renderBranchButtons('almDayBranches', state.almDaySet);
 
+  // Auto-set almanac search window to Today ~ +45 days (never stale hardcoded dates)
+  {
+    const nowTpe = new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 60000);
+    const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const endTpe = new Date(nowTpe.getTime() + 45 * 86400 * 1000);
+    const fromEl = document.getElementById('almFrom');
+    const toEl = document.getElementById('almTo');
+    if (fromEl) fromEl.value = fmt(nowTpe);
+    if (toEl) toEl.value = fmt(endTpe);
+  }
+
   document.getElementById('brandHomeBtn').addEventListener('click', () => showView('home'));
   document.getElementById('navSynastryBtn').addEventListener('click', () => openSynastryView());
   document.getElementById('navDivinationBtn').addEventListener('click', () => showView('divination'));
@@ -1275,44 +1286,56 @@ async function toggleAlmanacHours(btn) {
 
 async function runDrawLot() {
   const btn = document.getElementById('drawLotBtn');
+  const qText = document.getElementById('lotQuestion').value.trim();
   btn.disabled = true;
-  btn.textContent = '六爻感應起卦中…';
+  btn.textContent = qText ? '依所問定卦並直球解卦中…' : '六爻定卦中…';
   pulseCosmos(2.2);
   try {
     const res = await api('/api/divination/draw', {
       method: 'POST',
       body: JSON.stringify({
         topic: state.lotTopic,
-        question: document.getElementById('lotQuestion').value.trim(),
+        question: qText,
       }),
     });
     state.lastLot = res.data;
     const h = res.data.hexagram;
+    const movingIdx = res.data.movingYao?.index || 0;
+    const movingLabel = res.data.movingYao?.label || '';
     const bits = HEXAGRAM_BITS[h.code] || [1, 0, 1, 0, 1, 1];
     const yaoHtml = bits
       .map((bit, i) => {
         const delay = `${i * 75}ms`;
+        const isMoving = i + 1 === movingIdx;
+        const cls = isMoving ? 'yao-bar moving' : 'yao-bar';
         return bit === 1
-          ? `<div class="yao-row" style="animation-delay:${delay};"><span class="yao-bar"></span></div>`
-          : `<div class="yao-row" style="animation-delay:${delay};"><span class="yao-bar"></span><span class="yao-bar"></span></div>`;
+          ? `<div class="yao-row" style="animation-delay:${delay};"><span class="${cls}"></span></div>`
+          : `<div class="yao-row" style="animation-delay:${delay};"><span class="${cls}"></span><span class="${cls}"></span></div>`;
       })
       .join('');
+
+    const directBlock = res.data.directAnswer
+      ? `<div class="lot-direct-box">
+           <div class="lot-direct-q">針對你問的「${esc(res.data.question)}」</div>
+           <div class="reading-prose">${renderMarkdown(res.data.directAnswer)}</div>
+         </div>`
+      : `<div class="reading-prose">
+           <p>${esc(res.data.focusedAdvice)}</p>
+           <p><strong>今日建議行動：</strong>${esc(h.action)}</p>
+         </div>`;
 
     const card = document.getElementById('lotResultCard');
     card.classList.remove('hidden');
     card.innerHTML = `
       <div class="hexagram-lines" aria-label="六爻卦象">${yaoHtml}</div>
-      <div class="serif" style="font-size:28px;font-weight:600;color:#ffffff;">${esc(h.name)} <span class="mono" style="font-size:13px;color:var(--cyan);">// ${esc(h.level)}</span></div>
+      <div class="serif" style="font-size:28px;font-weight:600;color:#ffffff;">${esc(h.name)} <span style="font-size:13px;color:var(--cyan);font-family:var(--font-sans);">· ${esc(h.level)}${movingLabel ? ` · ${esc(movingLabel)}` : ''}</span></div>
       <div class="lot-verdict">${esc(h.verdict)}</div>
-      <div class="reading-prose">
-        <p>${esc(res.data.focusedAdvice)}</p>
-        <p><strong>今日建議行動：</strong>${esc(h.action)}</p>
-        <hr />
-        <p><em>${esc(res.data.caveat)}</em></p>
-      </div>
+      ${directBlock}
+      <div class="verdict-note" style="margin-top:14px;">${esc(res.data.ruleNote || '')}</div>
+      <p class="quiet-note" style="margin-top:10px;">${esc(res.data.caveat)}</p>
       <div class="action-row">
-        <button type="button" class="btn-outline" id="lotToBirthBtn">改排完整星盤</button>
-        <button type="button" class="btn-outline" id="lotRedrawBtn">換一題再起卦</button>
+        <button type="button" class="btn-outline" id="lotToBirthBtn">改排完整八字與紫微</button>
+        <button type="button" class="btn-outline" id="lotRedrawBtn">換一個新問題起卦</button>
       </div>
     `;
     card.querySelector('#lotToBirthBtn').addEventListener('click', () => {
@@ -1731,7 +1754,7 @@ function initDeepUnlockBindings() {
     statusId: 'synUnlockStatus',
   });
 
-  const wire = ({ kind, formId, codeId, qId, btnId, statusId, outId, dlId }) => {
+  const wire = ({ kind, formId, codeId, qId, btnId, statusId, outId, copyId, dlId }) => {
     const form = document.getElementById(formId);
     if (!form) return;
     form.addEventListener('submit', async (e) => {
@@ -1741,6 +1764,7 @@ function initDeepUnlockBindings() {
       const btn = document.getElementById(btnId);
       const status = document.getElementById(statusId);
       const out = document.getElementById(outId);
+      const copyBtn = document.getElementById(copyId);
       const dlBtn = document.getElementById(dlId);
 
       if (!code) {
@@ -1751,7 +1775,7 @@ function initDeepUnlockBindings() {
       btn.disabled = true;
       const oldText = btn.textContent;
       btn.textContent = 'AI 深度詳批生成中…';
-      status.textContent = '正在連線專屬大模型深度推演（約需 15–45 秒，請勿關閉視窗）…';
+      status.textContent = '正在連線專屬大模型深度推演（約需 20–45 秒，請勿關閉視窗）…';
       pulseCosmos(1.6);
 
       try {
@@ -1767,12 +1791,13 @@ function initDeepUnlockBindings() {
 
         out.innerHTML = renderMarkdown(res.report);
         out.classList.remove('hidden');
-        dlBtn.classList.remove('hidden');
+        if (copyBtn) copyBtn.classList.remove('hidden');
+        if (dlBtn) dlBtn.classList.remove('hidden');
         if (kind === 'synastry') state.lastSynDeepReport = res.report;
         else state.lastDeepReport = res.report;
 
-        const engTag = res.engine === 'premium-ai' ? `專屬大模型（${res.model}）` : '完整規則詳批引擎';
-        status.textContent = `解鎖成功！已由 ${engTag} 生成報告（此碼剩餘次數：${res.remainingUses}）。`;
+        const engTag = res.engine === 'premium-ai' ? '專屬 AI 深度解讀' : '完整規則詳批引擎';
+        status.textContent = `解鎖成功！已由${engTag}完成報告（此碼剩餘次數：${res.remainingUses}；點下方可一鍵複製到備忘錄或 LINE）。`;
         out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } catch (err) {
         status.textContent = `無法解鎖：${err.message}`;
@@ -1782,12 +1807,28 @@ function initDeepUnlockBindings() {
       }
     });
 
+    const copyBtn = document.getElementById(copyId);
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const md = kind === 'synastry' ? state.lastSynDeepReport : state.lastDeepReport;
+        if (!md) return;
+        try {
+          await navigator.clipboard.writeText(md);
+          const old = copyBtn.textContent;
+          copyBtn.textContent = '已複製整份報告（可直接貼備忘錄）';
+          setTimeout(() => { copyBtn.textContent = old; }, 2000);
+        } catch {
+          alert('瀏覽器未授權剪貼簿，請直接長按下方文字選取複製。');
+        }
+      });
+    }
+
     const dlBtn = document.getElementById(dlId);
     if (dlBtn) {
       dlBtn.addEventListener('click', () => {
         const md = kind === 'synastry' ? state.lastSynDeepReport : state.lastDeepReport;
         if (!md) return;
-        const name = kind === 'synastry' ? 'astrolabe-synastry-deep-report.md' : `astrolabe-deep-report-${state.targetYear}.md`;
+        const name = kind === 'synastry' ? 'astrolabe-synastry-deep-report.txt' : `astrolabe-deep-report-${state.targetYear}.txt`;
         downloadMarkdownFile(name, md);
       });
     }
@@ -1801,6 +1842,7 @@ function initDeepUnlockBindings() {
     btnId: 'readingUnlockBtn',
     statusId: 'readingUnlockStatus',
     outId: 'readingDeepOutput',
+    copyId: 'readingCopyDeepBtn',
     dlId: 'readingDownloadDeepBtn',
   });
 
@@ -1812,6 +1854,7 @@ function initDeepUnlockBindings() {
     btnId: 'synUnlockBtn',
     statusId: 'synUnlockStatus',
     outId: 'synDeepOutput',
+    copyId: 'synCopyDeepBtn',
     dlId: 'synDownloadDeepBtn',
   });
 }

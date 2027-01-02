@@ -202,19 +202,19 @@ function buildLineReplyMessages(userText, liffUrl, { lineUserId = '' } = {}) {
 
   if (/抽|卦|籤|運勢|迷惘|煩/.test(text)) {
     const topic = /感情|愛|另一半|對象/.test(text) ? 'love' : /工作|事業|轉職|錢|財/.test(text) ? 'career' : 'overview';
-    const lot = drawDailyLot({ topic, question: text });
+    const lot = drawDailyLot({ topic, question: text, clientKey: lineUserId || 'line-anon' });
     const h = lot.hexagram;
     return [
       buildFlexCard({
-        title: `${h.gua} ${h.name}（${h.level}）`,
-        subtitle: '今日一卦 · 免時辰即時指引',
+        title: `${h.gua} ${h.name}（${h.level} · ${lot.movingYao.label}）`,
+        subtitle: `今日定卦（${lot.lockedDate}）· 同日同題不變卦`,
         verdict: h.verdict,
         rows: [
           ['解讀', lot.focusedAdvice],
           ['行動', h.action],
         ],
-        ctaLabel: '輸入生辰看完整八字與紫微',
-        ctaUrl: liffUrl,
+        ctaLabel: '前往網站輸入具體問題 AI 解卦',
+        ctaUrl: `${liffUrl}#lot`,
         accent: '#57C1FF',
       }),
     ];

@@ -141,28 +141,65 @@ const HEXAGRAMS = [
   },
 ];
 
-function drawDailyLot({ topic = 'overview', question = '', seed = null } = {}) {
-  const entropy = seed
+const YAO_NAMES = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
+
+function normalizeQuestion(q) {
+  return String(q || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s？?！!。，,、；;：「」『』（）()]+/g, '');
+}
+
+function taipeiTodayIso() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function inferTopicFromQuestion(topic, question) {
+  const q = String(question || '');
+  if (topic && topic !== 'overview') return topic;
+  if (/感情|曖昧|分手|複合|告白|男友|女友|老公|老婆|婚姻|桃花|對象/.test(q)) return 'love';
+  if (/工作|轉職|離職|面試|升遷|創業|公司|外派|日本|出國|薪水|加薪|賺錢|投資|事業|財/.test(q)) return 'career';
+  return topic || 'overview';
+}
+
+function drawDailyLot({ topic = 'overview', question = '', seed = null, clientKey = '' } = {}) {
+  const lockedDate = taipeiTodayIso();
+  const cleanQ = String(question || '').trim().slice(0, 120);
+  const normQ = normalizeQuestion(cleanQ);
+  const resolvedTopic = inferTopicFromQuestion(topic, cleanQ);
+
+  // Follow I Ching "初筮告，再三瀆" (same day + same question + same visitor => deterministic hexagram & moving line)
+  const deterministicKey = seed
     ? String(seed)
-    : `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${question}`;
-  const hash = crypto.createHash('sha256').update(entropy).digest();
+    : `iching-v4|${lockedDate}|${resolvedTopic}|${normQ || 'daily-general'}|${String(clientKey || 'anon').slice(0, 32)}`;
+
+  const hash = crypto.createHash('sha256').update(deterministicKey).digest();
   const idx = hash.readUInt32BE(0) % HEXAGRAMS.length;
+  const movingYaoIndex = (hash.readUInt32BE(4) % 6) + 1; // 1..6
   const pick = HEXAGRAMS[idx];
 
   const topicReading =
-    topic === 'love'
+    resolvedTopic === 'love'
       ? pick.love
-      : topic === 'career' || topic === 'wealth'
+      : resolvedTopic === 'career' || resolvedTopic === 'wealth'
         ? pick.career
         : pick.summary;
 
   return {
     type: 'daily-hexagram',
     drawnAt: new Date().toISOString(),
-    topic,
-    question: String(question || '').slice(0, 120),
+    lockedDate,
+    topic: resolvedTopic,
+    question: cleanQ,
+    movingYao: {
+      index: movingYaoIndex,
+      label: `${YAO_NAMES[movingYaoIndex - 1]}動`,
+    },
     hexagram: pick,
     focusedAdvice: topicReading,
+    ruleNote: cleanQ
+      ? `依《易經》「初筮告，再三瀆」古例：今日（${lockedDate}）問此題已定此一卦，重複點擊不會變卦；換新問題或明日再問才會另起新卦。`
+      : `今日（${lockedDate}）運勢定卦已完成；若想針對特定困擾占問，填寫上方問題即可重新針對該題起卦。`,
     caveat: '易經占象僅供靜心自省與文化體驗，不取代醫療、法律或重大財務專業判斷。',
   };
 }

@@ -257,15 +257,21 @@ async function runAll() {
       assert.ok(synJson.data.score >= 42 && synJson.data.score <= 96);
       assert.ok(synJson.data.personA.dayMaster && synJson.data.personB.dayMaster);
 
-      // Zero-friction Daily Lot divination endpoint
-      const lotRes = await fetch(`${url}/api/divination/draw`, {
+      // Deterministic same-day same-question I Ching lot (never random gacha on repeated clicks!)
+      const lot1 = await (await fetch(`${url}/api/divination/draw`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: 'love', question: '測試問事', seed: 'fixed-seed-v3' }),
-      });
-      const lotJson = await lotRes.json();
-      assert.equal(lotJson.ok, true);
-      assert.ok(lotJson.data.hexagram.name && lotJson.data.hexagram.verdict);
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.10' },
+        body: JSON.stringify({ topic: 'overview', question: '今年會換工作嗎' }),
+      })).json();
+      const lot2 = await (await fetch(`${url}/api/divination/draw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.10' },
+        body: JSON.stringify({ topic: 'overview', question: '今年會換工作嗎？' }),
+      })).json();
+      assert.equal(lot1.ok, true);
+      assert.equal(lot1.data.hexagram.code, lot2.data.hexagram.code);
+      assert.equal(lot1.data.movingYao.index, lot2.data.movingYao.index);
+      assert.equal(lot1.data.topic, 'career');
 
       // LINE Webhook rejects unconfigured or bad signature safely
       const lineRes = await fetch(`${url}/api/line/webhook`, {

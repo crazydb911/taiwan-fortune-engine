@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4.3.1" />
+  <link rel="stylesheet" href="/styles.css?v=4.5.0" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -302,7 +302,8 @@
           </form>
           <div class="action-row" style="margin-top:12px;">
             <a class="btn-gold hidden" id="readingCheckoutLink" target="_blank" rel="noopener noreferrer">前往 Portaly 購買單次解鎖碼（NT$99）→</a>
-            <button type="button" class="btn-outline hidden" id="readingDownloadDeepBtn">下載完整報告保存</button>
+            <button type="button" class="btn-outline hidden" id="readingCopyDeepBtn">一鍵複製完整報告</button>
+            <button type="button" class="btn-outline hidden" id="readingDownloadDeepBtn">電腦下載文字檔</button>
           </div>
           <p class="quiet-note" style="margin-top:8px;">付款後將 Portaly 訂單編號貼至 LINE 官方帳號 <strong>@101dtvzo</strong>，0 秒自動領取解鎖碼。</p>
           <p class="quiet-note" id="readingUnlockStatus"></p>
@@ -554,7 +555,8 @@
           </form>
           <div class="action-row" style="margin-top:12px;">
             <a class="btn-gold hidden" id="synCheckoutLink" target="_blank" rel="noopener noreferrer">前往 Portaly 購買單次解鎖碼（NT$99）→</a>
-            <button type="button" class="btn-outline hidden" id="synDownloadDeepBtn">下載雙人報告保存</button>
+            <button type="button" class="btn-outline hidden" id="synCopyDeepBtn">一鍵複製雙人報告</button>
+            <button type="button" class="btn-outline hidden" id="synDownloadDeepBtn">電腦下載文字檔</button>
           </div>
           <p class="quiet-note" style="margin-top:8px;">付款後將 Portaly 訂單編號貼至 LINE 官方帳號 <strong>@101dtvzo</strong>，0 秒自動領取解鎖碼。</p>
           <p class="quiet-note" id="synUnlockStatus"></p>
@@ -592,6 +594,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=4.4.0"></script>
+  <script src="/app.js?v=4.5.0"></script>
 </body>
 </html>
