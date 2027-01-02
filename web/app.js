@@ -682,6 +682,21 @@ function renderReadingShell() {
 
   renderZiweiDrawer();
   renderBaziDrawer();
+  updateReadingLockedHook();
+}
+
+function updateReadingLockedHook() {
+  const lead = document.getElementById('readingPreviewLead');
+  const b = state.bazi;
+  const z = state.ziwei;
+  if (!lead || !b || !z) return;
+  const ji = (z.chart.natalMutagens || []).find((m) => m.mutagen === '忌');
+  const lu = (z.chart.natalMutagens || []).find((m) => m.mutagen === '祿');
+  const elPairs = Object.entries(b.elements || {}).sort((a, c) => Number(a[1]) - Number(c[1]));
+  const weakEl = elPairs[0] ? (EL_META[elPairs[0][0]]?.label || elPairs[0][0]) : '';
+  const jiText = ji ? `【${ji.star}化忌落${ji.palace}】` : '本命核心盲點';
+  const luText = lu ? `與【${lu.star}化祿在${lu.palace}】的突破口` : '與流年關鍵機會';
+  lead.textContent = `已鎖定你的「${b.dayMaster}日主 × ${b.annual.year} ${b.annual.ganZhi}流年」真實盤面，偵測到${jiText}${luText}${weakEl ? `（五行偏弱：${weakEl}）` : ''}——下方 1,500 字詳批已就緒：`;
 }
 
 function renderFollowupSuggestions(list) {
@@ -1381,6 +1396,10 @@ function renderSynastryResult(s) {
 
   card.querySelector('#downloadSynCardBtn').addEventListener('click', downloadSynastryShareCard);
   card.querySelector('#copySynSummaryBtn').addEventListener('click', copySynastrySummary);
+  const synLead = document.getElementById('synPreviewLead');
+  if (synLead) {
+    synLead.textContent = `已鎖定「${s.personA.label}（${s.personA.dayMaster}日主）× ${s.personB.label}（${s.personB.dayMaster}日主）」${s.score} 分真實盤面，偵測到配偶宮【${s.analysis.dayBranch.type}】與【${s.analysis.dayMaster.relation}】的深層相處死穴——下方雙人實話報告已就緒：`;
+  }
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 

@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4.0.0" />
+  <link rel="stylesheet" href="/styles.css?v=4.1.1" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -72,7 +72,22 @@
         </div>
 
         <h1 class="display-title">此刻，鎖定你的星曆坐標</h1>
-        <p class="lead-copy">選擇想對焦的議題，五引擎將即時校正真太陽時並展開你的八字與紫微星軌。</p>
+        <p class="lead-copy">有別於一般 AI 容易排錯八字與紫微四化，歲時星曆先以五套台灣曆法引擎校正真太陽時，再為你精準展開星軌。</p>
+
+        <div class="proof-strip" aria-label="核心優勢">
+          <div class="proof-item">
+            <span class="proof-k mono">01 // ZERO HALLUCINATION</span>
+            <span class="proof-v">五引擎精準排盤，拒絕 AI 瞎猜</span>
+          </div>
+          <div class="proof-item">
+            <span class="proof-k mono">02 // HONEST INSIGHT</span>
+            <span class="proof-v">講真話拆盲點，不推銷開運物</span>
+          </div>
+          <div class="proof-item">
+            <span class="proof-k mono">03 // MEMORY ONLY</span>
+            <span class="proof-v">生辰不寫入資料庫，零個資外洩</span>
+          </div>
+        </div>
 
         <div class="topic-list" id="topicList">
           <button type="button" class="topic-row" data-topic="love">
@@ -266,14 +281,31 @@
             </div>
             <span class="premium-price mono" id="readingPriceLabel">NT$99 單次解鎖 · 免訂閱</span>
           </div>
-          <p class="premium-desc">由地端大模型嚴格依據你的八字四柱與紫微十二宮數據，一次生成約 1,500 字不討好、講真話的完整報告（支援下載留存）：</p>
-          <ul class="premium-chapters">
-            <li>本命核心格局與真實盲點剖析</li>
-            <li>感情互動頻率與伴侶避雷攻略</li>
-            <li>事業定位與財富累積槓桿策略</li>
-            <li>五行平衡與身心作息覺察建議</li>
-            <li>年度流年逐季關鍵節奏與行動清單</li>
-          </ul>
+
+          <div class="locked-preview" id="readingLockedPreview">
+            <div class="locked-preview-lead" id="readingPreviewLead">已鎖定你的真實八字四柱與紫微四化數據，準備生成專屬 1,500 字深度報告。</div>
+            <div class="locked-blur-lines" aria-hidden="true">
+              <span>真正卡住你的不是運氣，而是本命宮與流年四化在第三季交會時產生的決策盲點，若此時硬碰硬容易錯失關鍵窗口…</span>
+              <span>建議在農曆夏末前先穩住核心現金流與感情界線，這三件具體行動將決定你未來兩年的走勢分水嶺…</span>
+            </div>
+            <div class="locked-pill mono">LOCKED // 解鎖後 40 秒內完整展開並下載 .md</div>
+          </div>
+
+          <div class="compare-mini">
+            <div class="compare-row">
+              <span class="compare-tag muted">直接問通用 AI</span>
+              <span>常排錯真太陽時與紫微四化，回覆偏討好雞湯</span>
+            </div>
+            <div class="compare-row">
+              <span class="compare-tag free">本站免費版</span>
+              <span>五引擎精準排盤＋通用宮位白話解讀</span>
+            </div>
+            <div class="compare-row highlight">
+              <span class="compare-tag pro">NT$99 深度詳批</span>
+              <span>鎖死精準盤面＋針對你的真實難題，給 1,500 字逐季實話攻略</span>
+            </div>
+          </div>
+
           <form class="unlock-form" id="readingUnlockForm">
             <input type="text" id="readingUnlockQuestion" placeholder="想聚焦的問題（選填，如：今年適合轉職嗎？）" maxlength="200" />
             <div class="unlock-row">
@@ -282,9 +314,10 @@
             </div>
           </form>
           <div class="action-row" style="margin-top:12px;">
-            <a class="btn-outline hidden" id="readingCheckoutLink" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none;">線上取得單次解鎖碼</a>
+            <a class="btn-gold hidden" id="readingCheckoutLink" target="_blank" rel="noopener noreferrer">前往 Portaly 購買單次解鎖碼（NT$99）→</a>
             <button type="button" class="btn-outline hidden" id="readingDownloadDeepBtn">下載完整詳批 (.md)</button>
           </div>
+          <p class="quiet-note" style="margin-top:8px;">付款後將 Portaly 訂單編號貼至 LINE 官方帳號 <strong>@101dtvzo</strong>，0 秒自動領取解鎖碼。</p>
           <p class="quiet-note" id="readingUnlockStatus"></p>
           <div class="deep-report-box reading-prose hidden" id="readingDeepOutput"></div>
         </section>
@@ -510,7 +543,16 @@
             </div>
             <span class="premium-price mono" id="synPriceLabel">NT$99 單次解鎖 · 免訂閱</span>
           </div>
-          <p class="premium-desc">由地端大模型深度拆解兩人磁場盲點、感情與合作分工界線、最易引爆爭執的雷區與三個具體經營行動。</p>
+
+          <div class="locked-preview" id="synLockedPreview">
+            <div class="locked-preview-lead" id="synPreviewLead">已鎖定雙方八字干支與紫微夫妻宮交叉訊號，準備拆解兩人真實磁場與雷區。</div>
+            <div class="locked-blur-lines" aria-hidden="true">
+              <span>這段關係表面契合，但壓力來臨時兩人的處理節奏完全相反——一方傾向沉默消化、另一方急於要答案，最容易在這裡消耗感情…</span>
+              <span>避開冷戰與誤判的三個具體分工界線，以及今年感情／合作最關鍵的升溫與磨合時間點已整理完成…</span>
+            </div>
+            <div class="locked-pill mono">LOCKED // 鎖死雙人精準盤面・拒絕空洞雞湯</div>
+          </div>
+
           <form class="unlock-form" id="synUnlockForm">
             <input type="text" id="synUnlockQuestion" placeholder="想問兩人的問題（選填，如：適合一起創業嗎？）" maxlength="200" />
             <div class="unlock-row">
@@ -519,9 +561,10 @@
             </div>
           </form>
           <div class="action-row" style="margin-top:12px;">
-            <a class="btn-outline hidden" id="synCheckoutLink" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none;">線上取得單次解鎖碼</a>
+            <a class="btn-gold hidden" id="synCheckoutLink" target="_blank" rel="noopener noreferrer">前往 Portaly 購買單次解鎖碼（NT$99）→</a>
             <button type="button" class="btn-outline hidden" id="synDownloadDeepBtn">下載雙人詳批 (.md)</button>
           </div>
+          <p class="quiet-note" style="margin-top:8px;">付款後將 Portaly 訂單編號貼至 LINE 官方帳號 <strong>@101dtvzo</strong>，0 秒自動領取解鎖碼。</p>
           <p class="quiet-note" id="synUnlockStatus"></p>
           <div class="deep-report-box reading-prose hidden" id="synDeepOutput"></div>
         </section>
@@ -538,6 +581,6 @@
     </footer>
   </div>
 
-  <script src="/app.js?v=4.0.0"></script>
+  <script src="/app.js?v=4.1.1"></script>
 </body>
 </html>

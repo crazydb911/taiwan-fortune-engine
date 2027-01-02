@@ -344,9 +344,42 @@ a:hover {
 }
 
 .lead-copy {
-  margin: 0 0 24px;
+  margin: 0 0 18px;
   font-size: 14.5px;
   color: var(--ink-soft);
+}
+
+.proof-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 20px;
+}
+
+.proof-item {
+  padding: 10px 11px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.proof-k {
+  font-size: 9.5px;
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proof-v {
+  font-size: 12px;
+  font-weight: 500;
+  color: #e4e9f2;
+  line-height: 1.4;
 }
 
 /* ==================== Pointer-Tracking Titanium Topic Rows ==================== */
@@ -1396,6 +1429,108 @@ details.chart-drawer[open] summary::after {
   border-radius: var(--radius-sm);
 }
 
+.locked-preview {
+  position: relative;
+  margin: 14px 0 14px;
+  padding: 14px 14px 12px;
+  background: var(--surface-2);
+  border: 1px solid rgba(87, 193, 255, 0.24);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.locked-preview-lead {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #ffffff;
+  line-height: 1.6;
+  margin-bottom: 8px;
+}
+
+.locked-blur-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.55;
+  filter: blur(4.5px);
+  user-select: none;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.locked-pill {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(87, 193, 255, 0.14);
+  border: 1px solid rgba(87, 193, 255, 0.36);
+  color: var(--cyan);
+  font-size: 11px;
+}
+
+.compare-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+
+.compare-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.compare-row.highlight {
+  background: rgba(255, 197, 51, 0.08);
+  border-color: rgba(255, 197, 51, 0.35);
+  color: #f4f6fa;
+}
+
+.compare-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.compare-tag.muted { background: var(--surface-3); color: var(--ink-muted); }
+.compare-tag.free { background: var(--cyan-soft); color: var(--cyan); }
+.compare-tag.pro { background: var(--amber-soft); color: var(--amber); }
+
+.btn-gold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 220px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #f0d28a, #d8a642);
+  color: #090b10;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 0.16s var(--ease-spring), filter 0.16s ease;
+}
+
+.btn-gold:hover {
+  color: #090b10;
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
 /* ==================== Ad Slot, Local AI & Footer ==================== */
 
 .sponsor-slot {
@@ -1476,7 +1611,7 @@ details.chart-drawer[open] summary::after {
     width: 100px;
     height: 100px;
   }
-  .synastry-pair-row {
+  .synastry-pair-row, .proof-strip {
     grid-template-columns: 1fr;
   }
   .unlock-row {
