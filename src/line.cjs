@@ -96,10 +96,10 @@ function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟
 
 function extractClaimCandidate(text) {
   const t = String(text || '').trim();
-  const explicit = /^(?:領碼|領取|訂單|查詢|解鎖碼)\s*[:：]?\s*([A-Za-z0-9._%+-@]{6,80})$/.exec(t);
+  const explicit = /^(?:領碼|領取|訂單|查詢|解鎖碼)\s*[:：]?\s*([A-Za-z0-9_-]{8,64})$/.exec(t);
   if (explicit) return { isExplicit: true, ref: explicit[1].trim() };
-  // Bare Portaly order ID (typically 16-32 alphanumeric chars) or bare email
-  if (/^[A-Za-z0-9_-]{12,40}$/.test(t) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) {
+  // Bare Portaly order ID (high-entropy 12-40 alphanumeric chars)
+  if (/^[A-Za-z0-9_-]{12,40}$/.test(t)) {
     return { isExplicit: false, ref: t };
   }
   return null;
@@ -108,11 +108,24 @@ function extractClaimCandidate(text) {
 function buildLineReplyMessages(userText, liffUrl, { lineUserId = '' } = {}) {
   const text = String(userText || '').trim();
 
-  // Auto-claim paid Portaly unlock code by order ID or purchase email
+  // Auto-claim paid Portaly unlock code by exact order ID (never bare email)
   const claimCand = extractClaimCandidate(text);
   if (claimCand) {
     const res = claimOrderCode({ orderIdOrEmail: claimCand.ref, lineUserId });
     if (res.found) {
+      if (res.status === 'rate_limited') {
+        return [
+          buildFlexCard({
+            title: '查詢次數過多，請稍候再試',
+            subtitle: '安全限速保護中',
+            verdict: '為保護買家訂單安全，請 10 分鐘後再輸入正確的 Portaly 訂單編號。',
+            rows: [['提示', '請直接複製 Portaly 付款確認信中的訂單編號貼上。']],
+            ctaLabel: '回到歲時星曆',
+            ctaUrl: liffUrl,
+            accent: '#FF6B6B',
+          }),
+        ];
+      }
       if (res.status === 'refunded') {
         return [
           buildFlexCard({
@@ -160,8 +173,8 @@ function buildLineReplyMessages(userText, liffUrl, { lineUserId = '' } = {}) {
         buildFlexCard({
           title: '尚未查到此筆付款紀錄',
           subtitle: '系統約需 10–30 秒同步 Portaly 付款通知',
-          verdict: '請確認訂單編號（或付款信箱）是否輸入正確，稍候半分鐘再傳一次即可。',
-          rows: [['範例', '直接貼上 Portaly 訂單編號，或輸入：領碼 您的付款信箱']],
+          verdict: '請確認 Portaly 訂單編號是否輸入正確，稍候半分鐘再傳一次即可。',
+          rows: [['範例', '直接貼上 Portaly 付款確認信中的訂單編號即可秒領 STAR 解鎖碼']],
           ctaLabel: '開啟歲時星曆',
           ctaUrl: liffUrl,
           accent: '#FFC533',

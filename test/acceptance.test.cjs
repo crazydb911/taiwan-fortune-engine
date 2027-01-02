@@ -228,7 +228,7 @@ async function runAll() {
       assert.equal(statusRes.status, 200);
       const statusJson = await statusRes.json();
       assert.equal(statusJson.ok, true);
-      assert.equal(statusJson.version, '4.0.0');
+      assert.equal(statusJson.version, '4.1.0');
       assert.ok(statusJson.cache && statusJson.concurrency && statusJson.monetization);
 
       // AdSense / SEO crawler routes
@@ -415,36 +415,45 @@ async function runAll() {
       });
       assert.equal(badUnlock.status, 403);
 
-      // Single-use unlock code works once and strips <think> tags, then rejects reuse
+      // Concurrent double-spend test: 3 simultaneous requests with the same 1-use code must yield exactly 1x 200 and 2x 403
       const issued = issueCode({ uses: 1, label: 'acceptance-test', expiresDays: 1 });
       const synSample = await calculateSynastry({
         personA: { date: '2000-08-16', time: '04:30', gender: 'female' },
         personB: { date: '1999-11-22', time: '14:00', gender: 'male' },
       });
-      const okDeep = await fetch(`${pub.url}/api/report/deep`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unlockCode: issued.code, synastry: synSample }),
-      });
-      assert.equal(okDeep.status, 200);
-      const okDeepJson = await okDeep.json();
+      const raceRes = await Promise.all([1, 2, 3].map(() =>
+        fetch(`${pub.url}/api/report/deep`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ unlockCode: issued.code, synastry: synSample }),
+        })
+      ));
+      const raceStatuses = raceRes.map((r) => r.status).sort();
+      assert.deepEqual(raceStatuses, [200, 403, 403]);
+      const okResp = raceRes.find((r) => r.status === 200);
+      const okDeepJson = await okResp.json();
       assert.equal(okDeepJson.engine, 'premium-ai');
       assert.equal(okDeepJson.remainingUses, 0);
       assert.ok(okDeepJson.report.includes('專屬詳批'));
       assert.ok(!okDeepJson.report.includes('<think>'));
 
-      const reuseDeep = await fetch(`${pub.url}/api/report/deep`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unlockCode: issued.code, synastry: synSample }),
-      });
-      assert.equal(reuseDeep.status, 403);
-
-      // Portaly Webhook: HMAC-SHA256 verification, idempotent paid order issuance, LINE claim anti-hijack, and refund revocation
+      // Portaly Webhook: HMAC-SHA256 verification, strict productId enforcement, idempotent paid order issuance, LINE claim anti-hijack, and refund revocation
       const prevPortalySecret = process.env.PORTALY_WEBHOOK_SECRET;
+      const prevPortalyPid = process.env.PORTALY_PRODUCT_ID;
       const testSecret = 'test-portaly-secret-key-12345';
       process.env.PORTALY_WEBHOOK_SECRET = testSecret;
+      process.env.PORTALY_PRODUCT_ID = 'WiQ3BjaLPXLdDYVXieI0';
       try {
+        // Missing productId must be ignored when PORTALY_PRODUCT_ID is configured
+        const missingPidPayload = { event: 'paid', data: { id: `missingPid${Date.now()}` } };
+        const missingPidSig = crypto.createHmac('sha256', testSecret).update(JSON.stringify(missingPidPayload.data)).digest('hex');
+        const missingPidRes = await fetch(`${pub.url}/api/webhook/portaly`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Portaly-Signature': missingPidSig },
+          body: JSON.stringify(missingPidPayload),
+        });
+        assert.equal((await missingPidRes.json()).ignored, true);
+
         const orderId = `portalyTest${Date.now()}`;
         const paidPayload = {
           event: 'paid',
@@ -482,7 +491,11 @@ async function runAll() {
         });
         assert.equal((await paidRes2.json()).created, false);
 
-        // First LINE user claims the code cleanly; a different LINE user is blocked from hijacking
+        // Bare email MUST NOT claim someone else's order
+        const emailAttempt = buildLineReplyMessages('buyer-test@example.com', 'https://liff.line.me/test', { lineUserId: 'U_EMAIL_ATTACKER' });
+        assert.equal(emailAttempt.length, 1);
+
+        // First LINE user with exact orderId claims cleanly; a different LINE user is blocked from hijacking
         const ownerReply = buildLineReplyMessages(orderId, 'https://liff.line.me/test', { lineUserId: 'U_OWNER_1' });
         assert.equal(ownerReply.length, 2);
         assert.ok(ownerReply[1].text.startsWith('STAR-'));
@@ -509,6 +522,8 @@ async function runAll() {
       } finally {
         if (prevPortalySecret === undefined) delete process.env.PORTALY_WEBHOOK_SECRET;
         else process.env.PORTALY_WEBHOOK_SECRET = prevPortalySecret;
+        if (prevPortalyPid === undefined) delete process.env.PORTALY_PRODUCT_ID;
+        else process.env.PORTALY_PRODUCT_ID = prevPortalyPid;
       }
     } finally {
       if (prevUrl === undefined) delete process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;
@@ -522,7 +537,7 @@ async function runAll() {
 
   const failures = results.filter((r) => !r.ok);
   const summary = {
-    suite: 'taiwan-fortune-engine acceptance v4.0.0',
+    suite: 'taiwan-fortune-engine acceptance v4.1.0',
     platform: caps.platform,
     verificationMode:
       caps.cnlunar.available && caps.sxtwl.available

@@ -134,6 +134,46 @@ function validateAndConsumeCode(rawCode, { consume = true } = {}) {
   };
 }
 
+const CLAIM_FAIL_BUCKETS = new Map();
+
+function checkClaimRateLimit(userHash) {
+  if (!userHash) return true;
+  const now = Date.now();
+  const entry = CLAIM_FAIL_BUCKETS.get(userHash);
+  if (!entry || now > entry.resetAt) return true;
+  return entry.fails < 8;
+}
+
+function recordClaimFailure(userHash) {
+  if (!userHash) return;
+  const now = Date.now();
+  let entry = CLAIM_FAIL_BUCKETS.get(userHash);
+  if (!entry || now > entry.resetAt) {
+    entry = { fails: 0, resetAt: now + 10 * 60 * 1000 };
+    CLAIM_FAIL_BUCKETS.set(userHash, entry);
+  }
+  entry.fails += 1;
+  if (CLAIM_FAIL_BUCKETS.size > 2000) {
+    for (const [k, v] of CLAIM_FAIL_BUCKETS) {
+      if (now > v.resetAt) CLAIM_FAIL_BUCKETS.delete(k);
+    }
+  }
+}
+
+function refundCodeUse(rawCode) {
+  const code = normalizeCode(rawCode);
+  if (!code) return false;
+  const ledger = readLedger();
+  const entry = ledger.codes[code];
+  if (!entry || entry.revokedAt) return false;
+  if (entry.remainingUses < entry.maxUses) {
+    entry.remainingUses += 1;
+    writeLedger(ledger);
+    return true;
+  }
+  return false;
+}
+
 function issueOrGetOrderCode({ orderId, email = '', productId = '', source = 'portaly', uses = 1, expiresDays = 60 } = {}) {
   const oid = String(orderId || '').trim();
   if (!oid || oid.length < 4 || oid.length > 80) {
@@ -196,18 +236,21 @@ function revokeOrderCode(orderId) {
 function claimOrderCode({ orderIdOrEmail, lineUserId = '' } = {}) {
   const raw = String(orderIdOrEmail || '').trim();
   if (!raw) return { found: false };
-  const ledger = readLedger();
   const userHash = hashIdentifier(lineUserId);
-
-  let order = ledger.orders[raw] || null;
-  if (!order && raw.includes('@')) {
-    const eh = hashIdentifier(raw);
-    const matches = Object.values(ledger.orders || {})
-      .filter((o) => o.emailHash && o.emailHash === eh && o.status === 'paid')
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    order = matches[0] || null;
+  if (!checkClaimRateLimit(userHash)) {
+    return { found: true, status: 'rate_limited' };
   }
-  if (!order) return { found: false };
+  // Security hardening: only allow high-entropy Portaly order IDs (never bare email lookup)
+  if (raw.includes('@') || !/^[A-Za-z0-9_-]{8,64}$/.test(raw)) {
+    recordClaimFailure(userHash);
+    return { found: false };
+  }
+  const ledger = readLedger();
+  const order = ledger.orders[raw] || null;
+  if (!order) {
+    recordClaimFailure(userHash);
+    return { found: false };
+  }
 
   if (order.status === 'refunded') {
     return { found: true, status: 'refunded', orderId: order.orderId };
@@ -216,6 +259,7 @@ function claimOrderCode({ orderIdOrEmail, lineUserId = '' } = {}) {
   // Bind to first LINE user who claims this order so strangers cannot steal it
   if (userHash) {
     if (order.claimedByHash && order.claimedByHash !== userHash) {
+      recordClaimFailure(userHash);
       return { found: true, status: 'claimed_by_other', orderId: order.orderId };
     }
     if (!order.claimedByHash) {
@@ -239,6 +283,7 @@ module.exports = {
   issueCode,
   listCodes,
   validateAndConsumeCode,
+  refundCodeUse,
   normalizeCode,
   issueOrGetOrderCode,
   revokeOrderCode,

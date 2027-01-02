@@ -20,7 +20,7 @@ const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
-const { validateAndConsumeCode, issueOrGetOrderCode, revokeOrderCode } = require('./unlock.cjs');
+const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode } = require('./unlock.cjs');
 const { generateDeepReport, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
@@ -42,6 +42,9 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep2.adtrafficquality.google; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep1.adtrafficquality.google; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://ep2.adtrafficquality.google;",
 };
 
 function sendJson(res, statusCode, payload) {
@@ -380,7 +383,7 @@ function createAppServer({ publicMode = false } = {}) {
         sendJson(res, 200, {
           ok: true,
           name: 'taiwan-fortune-engine',
-          version: '4.0.0',
+          version: '4.1.0',
           publicMode: isPublic,
           platform: caps.platform,
           nodeVersion: caps.nodeVersion,
@@ -441,33 +444,36 @@ function createAppServer({ publicMode = false } = {}) {
       }
 
       if (req.method === 'POST' && pathname === '/api/report/deep') {
-        const body = await readJsonBody(req);
-        const precheck = validateAndConsumeCode(body.unlockCode, { consume: false });
-        if (!precheck.valid) {
-          sendJson(res, 403, { ok: false, error: precheck.error });
-          return;
-        }
+        const body = await readJsonBody(req, 96 * 1024);
         if (!body.synastry && !body.bazi && !body.ziwei) {
           sendJson(res, 400, { ok: false, error: '請先完成星盤排盤或雙人合盤，再使用解鎖碼生成深度詳批' });
           return;
         }
-        const generated = await generateDeepReport({
-          bazi: body.bazi || null,
-          ziwei: body.ziwei || null,
-          synastry: body.synastry || null,
-          topic: String(body.topic || 'overview').slice(0, 40),
-          userQuestion: String(body.userQuestion || '').slice(0, 300),
-        });
-        const consumed = validateAndConsumeCode(body.unlockCode, { consume: true });
-        if (!consumed.valid) {
-          sendJson(res, 403, { ok: false, error: consumed.error });
+        // Atomic reserve/consume BEFORE expensive LLM generation to prevent concurrent double-spend
+        const reserved = validateAndConsumeCode(body.unlockCode, { consume: true });
+        if (!reserved.valid) {
+          sendJson(res, 403, { ok: false, error: reserved.error });
           return;
         }
-        sendJson(res, 200, {
-          ok: true,
-          ...generated,
-          remainingUses: consumed.remainingUses,
-        });
+        try {
+          const generated = await generateDeepReport({
+            bazi: body.bazi || null,
+            ziwei: body.ziwei || null,
+            synastry: body.synastry || null,
+            topic: String(body.topic || 'overview').slice(0, 40),
+            userQuestion: String(body.userQuestion || '').slice(0, 300),
+          });
+          sendJson(res, 200, {
+            ok: true,
+            ...generated,
+            remainingUses: reserved.remainingUses,
+          });
+        } catch (genErr) {
+          if (reserved.source === 'ledger') {
+            refundCodeUse(body.unlockCode);
+          }
+          throw genErr;
+        }
         return;
       }
 
@@ -502,8 +508,8 @@ function createAppServer({ publicMode = false } = {}) {
         const orderId = String(orderData.id || '').trim();
         const productId = String(orderData.productId || '').trim();
         const expectedProductId = String(process.env.PORTALY_PRODUCT_ID || '').trim();
-        if (expectedProductId && productId && productId !== expectedProductId) {
-          sendJson(res, 200, { ok: true, ignored: true, reason: 'productId mismatch' });
+        if (expectedProductId && productId !== expectedProductId) {
+          sendJson(res, 200, { ok: true, ignored: true, reason: 'productId missing or mismatch' });
           return;
         }
         if (event === 'paid' && orderId) {
@@ -714,7 +720,7 @@ function startServer({ host = '127.0.0.1', port = 3888, publicMode = false } = {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`;
-      console.log(`Taiwan Fortune Engine Web UI v4.0.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
+      console.log(`Taiwan Fortune Engine Web UI v4.1.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
       console.log(
         isPublic
           ? 'Security mode: PUBLIC hardened (server-side LLM proxy disabled against SSRF, rate limiting active, stateless memory-only).'
