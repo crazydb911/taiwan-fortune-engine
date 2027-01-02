@@ -484,47 +484,113 @@ async function runAll() {
       assert.ok(okDeepJson.report.includes('專屬詳批'));
       assert.ok(!okDeepJson.report.includes('<think>'));
 
-      // Share-to-unlock free single-use code: per-device isolated (same Wi-Fi IP doesn't collide), works once for deep report
-      const shareIp = `198.51.100.${Math.floor(Math.random() * 200) + 10}`;
-      const devA = `devA_${Date.now()}_alpha`;
-      const devB = `devB_${Date.now()}_bravo`;
-      const shareRes1 = await fetch(`${pub.url}/api/share/unlock`, {
+      // Referral-verified share-to-unlock: legacy /api/share/unlock disabled (410), invite needs real friend visit (different IP + device), multi-share accumulates!
+      const legacyShare = await fetch(`${pub.url}/api/share/unlock`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
-        body: JSON.stringify({ channel: 'web-share', deviceId: devA }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: 'web-share' }),
       });
-      assert.equal(shareRes1.status, 200);
-      const shareJson1 = await shareRes1.json();
-      assert.equal(shareJson1.ok, true);
-      assert.equal(shareJson1.alreadyClaimed, false);
-      assert.ok(shareJson1.code.startsWith('STAR-'));
+      assert.equal(legacyShare.status, 410);
 
-      const shareRes2 = await fetch(`${pub.url}/api/share/unlock`, {
+      const ownerIp = `198.51.100.${Math.floor(Math.random() * 180) + 10}`;
+      const friendIp1 = `203.0.113.${Math.floor(Math.random() * 180) + 10}`;
+      const friendIp2 = `192.0.2.${Math.floor(Math.random() * 180) + 10}`;
+      const devOwner = `devO_${Date.now()}_owner`;
+      const devFriend1 = `devF1_${Date.now()}_f1`;
+      const devFriend2 = `devF2_${Date.now()}_f2`;
+
+      // 1) Creating invite does NOT issue unlock code yet
+      const invRes = await fetch(`${pub.url}/api/share/invite`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
-        body: JSON.stringify({ channel: 'web-share', deviceId: devA }),
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp },
+        body: JSON.stringify({ kind: 'reading', deviceId: devOwner }),
       });
-      const shareJson2 = await shareRes2.json();
-      assert.equal(shareJson2.alreadyClaimed, true);
-      assert.equal(shareJson2.code, shareJson1.code);
+      assert.equal(invRes.status, 200);
+      const invJson = await invRes.json();
+      assert.equal(invJson.ok, true);
+      assert.ok(invJson.inviteId && invJson.inviteUrl.includes(`?ref=${invJson.inviteId}`));
+      assert.equal(invJson.code, null);
+      assert.equal(invJson.verifiedClicks, 0);
 
-      // Different device on the same office/home Wi-Fi IP gets its own unique code!
-      const shareResB = await fetch(`${pub.url}/api/share/unlock`, {
+      // 2) Self-click (same IP or same device) & link preview bot MUST be rejected
+      const selfIpVisit = await (await fetch(`${pub.url}/api/share/visit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
-        body: JSON.stringify({ channel: 'web-share', deviceId: devB }),
-      });
-      const shareJsonB = await shareResB.json();
-      assert.equal(shareJsonB.alreadyClaimed, false);
-      assert.notEqual(shareJsonB.code, shareJson1.code);
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp, 'user-agent': 'Mozilla/5.0' },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
+      })).json();
+      assert.equal(selfIpVisit.counted, false);
 
+      const selfDevVisit = await (await fetch(`${pub.url}/api/share/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'Mozilla/5.0' },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devOwner }),
+      })).json();
+      assert.equal(selfDevVisit.counted, false);
+
+      const botVisit = await (await fetch(`${pub.url}/api/share/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'facebookexternalhit/1.1' },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
+      })).json();
+      assert.equal(botVisit.counted, false);
+
+      // 3) Stranger MUST NOT be able to steal owner's code via /api/share/status
+      const strangerStatus = await fetch(`${pub.url}/api/share/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1 },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
+      });
+      assert.equal(strangerStatus.status, 403);
+
+      // 4) Real friend #1 visits -> issues 1-use STAR code; duplicate click ignored
+      const realVisit1 = await (await fetch(`${pub.url}/api/share/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'Mozilla/5.0 Mobile' },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
+      })).json();
+      assert.equal(realVisit1.counted, true);
+      assert.equal(realVisit1.verifiedClicks, 1);
+
+      const dupVisit1 = await (await fetch(`${pub.url}/api/share/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'Mozilla/5.0 Mobile' },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
+      })).json();
+      assert.equal(dupVisit1.counted, false);
+
+      const st1 = await (await fetch(`${pub.url}/api/share/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devOwner }),
+      })).json();
+      assert.ok(st1.code && st1.code.startsWith('STAR-'));
+      assert.equal(st1.remainingUses, 1);
+
+      // 5) Real friend #2 visits -> accumulates +1 on the SAME code (multi-share earns more!)
+      const realVisit2 = await (await fetch(`${pub.url}/api/share/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp2, 'user-agent': 'Mozilla/5.0 iPhone' },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend2 }),
+      })).json();
+      assert.equal(realVisit2.counted, true);
+      assert.equal(realVisit2.verifiedClicks, 2);
+
+      const st2 = await (await fetch(`${pub.url}/api/share/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp },
+        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devOwner }),
+      })).json();
+      assert.equal(st2.code, st1.code);
+      assert.equal(st2.remainingUses, 2);
+
+      // 6) Consuming 1 use leaves 1 remaining use!
       const shareDeep = await fetch(`${pub.url}/api/report/deep`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
-        body: JSON.stringify({ unlockCode: shareJson1.code, synastry: synSample }),
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp },
+        body: JSON.stringify({ unlockCode: st2.code, synastry: synSample }),
       });
       assert.equal(shareDeep.status, 200);
-      assert.equal((await shareDeep.json()).remainingUses, 0);
+      assert.equal((await shareDeep.json()).remainingUses, 1);
 
       // Public mode MUST refuse to consume a paid code when AI is not configured (returns 503 and preserves remainingUses)
       const savedUrl = process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;

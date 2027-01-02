@@ -22,7 +22,7 @@ const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
-const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode, issueShareUnlockCode } = require('./unlock.cjs');
+const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode, createOrGetShareInvite, getShareInviteStatus, recordShareInviteVisit } = require('./unlock.cjs');
 const { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getCachedDivinationAi, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
@@ -421,7 +421,7 @@ function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
 function createAppServer({ publicMode = false } = {}) {
   const isPublic = Boolean(publicMode) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
   const checkApiLimit = createRateLimiter({ windowMs: 60000, maxHits: isPublic ? 50 : 300 });
-  const freeDailyMax = Number(process.env.SMART_FOLLOWUP_PER_IP || 5);
+  const freeDailyMax = Number(process.env.SMART_FOLLOWUP_PER_IP || 1);
   const consumeFreeAiQuota = createDailyQuotaTracker({
     maxPerIp: freeDailyMax,
     maxGlobal: Number(process.env.SMART_FOLLOWUP_DAILY_CAP || 150),
@@ -538,18 +538,50 @@ function createAppServer({ publicMode = false } = {}) {
         return;
       }
 
-      if (req.method === 'POST' && pathname === '/api/share/unlock') {
+      if (req.method === 'POST' && pathname === '/api/share/invite') {
         const body = await readJsonBody(req, 16 * 1024);
-        const result = issueShareUnlockCode({
+        const result = createOrGetShareInvite({
           clientIp: getClientIp(req),
           deviceId: String(body.deviceId || req.headers['x-device-id'] || '').slice(0, 64),
-          channel: String(body.channel || 'share').slice(0, 20),
+          kind: body.kind === 'synastry' ? 'synastry' : 'reading',
         });
         if (!result.ok) {
           sendJson(res, 429, { ok: false, error: result.error });
           return;
         }
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/share/status') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const result = getShareInviteStatus({
+          inviteId: String(body.inviteId || '').slice(0, 24),
+          clientIp: getClientIp(req),
+          deviceId: String(body.deviceId || req.headers['x-device-id'] || '').slice(0, 64),
+        });
+        if (!result.ok) {
+          sendJson(res, 403, { ok: false, error: result.error });
+          return;
+        }
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/share/visit') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const result = recordShareInviteVisit({
+          inviteId: String(body.inviteId || '').slice(0, 24),
+          visitorIp: getClientIp(req),
+          visitorDeviceId: String(body.deviceId || req.headers['x-device-id'] || '').slice(0, 64),
+          userAgent: String(req.headers['user-agent'] || ''),
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/share/unlock') {
+        sendJson(res, 410, { ok: false, error: '已升級為真實好友造訪驗證機制，請使用專屬邀請連結分享給好友。' });
         return;
       }
 
@@ -783,10 +815,13 @@ function createAppServer({ publicMode = false } = {}) {
                 ziwei: context.ziwei || null,
                 almanac: context.almanac || null,
               });
+              const remainNote = quota.remaining > 0
+                ? `今日尚餘 ${quota.remaining} 次免費細問；如需 1,500 字五章逐季詳批，可邀請好友造訪免費獲贈。`
+                : '今日免費細問次數已用畢；如需深入追問，可於下方邀請 1 位好友造訪免費獲贈詳批，或直接開啟完整命書。';
               sendJson(res, 200, {
                 ok: true,
                 mode: 'smart-ai',
-                reply: `${smart.reply}\n\n---\n*本回覆依你的精準命盤針對提問即時解析（今日尚餘 ${quota.remaining} 次免費追問；如需 1,500 字五章完整逐季攻略可於下方免費分享解鎖）。*`,
+                reply: `${smart.reply}\n\n---\n*本回覆依你的精準命盤針對提問即時解析（${remainNote}）*`,
                 remainingFreeAi: quota.remaining,
                 suggestions: fallbackHints.suggestions || [],
               });
@@ -803,7 +838,7 @@ function createAppServer({ publicMode = false } = {}) {
             almanac: context.almanac || null,
           });
           if (smartQuotaExhausted) {
-            out.reply = `> 今日 ${freeDailyMax} 次免費命盤追問已用完，以下先列出與你提問相關的基礎宮位資料；若想針對這個具體問題獲得完整 1,500 字深度解答，請使用下方「分享免費解鎖 1 次」或單次解鎖碼。\n\n${out.reply}`;
+            out.reply = `> 今日 ${freeDailyMax} 次免費命盤細問已使用完畢，以下先列出相關宮位摘要；若想針對此題獲得 1,500 字深度解答，請於下方邀請 1 位好友造訪獲贈詳批，或使用單次解鎖碼。\n\n${out.reply}`;
           }
           sendJson(res, 200, { ok: true, ...out });
           return;

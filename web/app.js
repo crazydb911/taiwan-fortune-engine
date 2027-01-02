@@ -2083,30 +2083,133 @@ function downloadMarkdownFile(filename, content) {
 }
 
 function initDeepUnlockBindings() {
-  const wireShareFree = ({ btnId, codeId, statusId, kind }) => {
-    const btn = document.getElementById(btnId);
-    if (!btn) return;
-    btn.addEventListener('click', async () => {
-      const status = document.getElementById(statusId);
-      const codeInput = document.getElementById(codeId);
-      const shareUrl = kind === 'synastry' ? 'https://fortune.sunchiang.eu.cc/#synastry' : 'https://fortune.sunchiang.eu.cc/';
-      const shareTitle = kind === 'synastry' ? '歲時星曆｜雙人契合合盤實測' : '歲時星曆｜不排錯命盤的台灣八字紫微';
-      const shareText =
-        kind === 'synastry' && state.synastry
-          ? `剛測完我們的八字＋紫微雙人合盤拿到 ${state.synastry.score} 分（${state.synastry.tier}）！免費又不存個資，你也可以來測：`
-          : '推薦這個免費又不存個資的台灣八字＋紫微命盤網站，比直接問 ChatGPT 準很多：';
+  const INVITE_KEY = 'taiwan_fortune_invite_v1';
 
+  // 1) If this visitor landed via a friend's ?ref=<inviteId> link, report genuine browser visit after 900ms
+  const urlParams = new URLSearchParams(window.location.search);
+  const incomingRef = String(urlParams.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (incomingRef && incomingRef.length >= 6 && incomingRef.length <= 16) {
+    setTimeout(() => {
+      api('/api/share/visit', {
+        method: 'POST',
+        body: JSON.stringify({ inviteId: incomingRef, deviceId: state.deviceId }),
+      }).catch(() => {});
+    }, 900);
+    // Clean ?ref= from address bar so this visitor doesn't accidentally re-share the inviter's ref code
+    try {
+      const cleanUrl = window.location.pathname + (window.location.hash || '');
+      window.history.replaceState(null, '', cleanUrl);
+    } catch { /* ignore */ }
+  }
+
+  const syncInviteUi = (res, { codeId, statusId, checkBtnId, hintId }, silent = false) => {
+    const codeInput = document.getElementById(codeId);
+    const status = document.getElementById(statusId);
+    const checkBtn = document.getElementById(checkBtnId);
+    const hint = document.getElementById(hintId);
+    if (!res || !res.ok) return;
+
+    if (res.inviteId) {
+      try { localStorage.setItem(INVITE_KEY, res.inviteId); } catch { /* ignore */ }
+      if (checkBtn) checkBtn.classList.remove('hidden');
+    }
+    const clicks = Number(res.verifiedClicks || 0);
+    const maxR = Number(res.maxRewards || 5);
+    if (hint && res.inviteId) {
+      hint.textContent = clicks > 0
+        ? `已成功邀請 ${clicks} / ${maxR} 位新好友（專屬碼尚餘 ${res.remainingUses} 次可用；再邀新好友自動 +1）`
+        : `專屬邀請連結已建立（目前 0 / ${maxR} 位造訪）· 須由不同網路與裝置的好友點開後自動發碼`;
+    }
+    if (res.code && codeInput) {
+      if (!codeInput.value.trim() || codeInput.value.trim() === res.code) {
+        codeInput.value = res.code;
+      }
+      if (!silent && status) {
+        status.textContent = res.remainingUses > 0
+          ? `已累計 ${clicks} 位好友造訪！已自動填入你的專屬解鎖碼（${res.code}，尚餘 ${res.remainingUses} 次），點「開啟詳批」即可開始。`
+          : `你的免費邀請額度（${res.code}）目前已用完；再邀請 1 位新好友點開你的專屬連結，這組解鎖碼就會自動 +1 次（最多 ${maxR} 次）。`;
+      }
+    } else if (!silent && status && res.inviteId) {
+      status.textContent = '專屬邀請連結已分享！待 1 位新好友點開連結後，回到此頁點「確認好友造訪進度」即自動帶入免費解鎖碼。';
+    }
+  };
+
+  const targets = [
+    { kind: 'reading', btnId: 'readingShareFreeBtn', checkBtnId: 'readingShareCheckBtn', hintId: 'readingShareHint', codeId: 'readingUnlockCode', statusId: 'readingUnlockStatus' },
+    { kind: 'synastry', btnId: 'synShareFreeBtn', checkBtnId: 'synShareCheckBtn', hintId: 'synShareHint', codeId: 'synUnlockCode', statusId: 'synUnlockStatus' },
+  ];
+
+  const refreshAllInviteStatuses = async (silent = true) => {
+    let savedId = '';
+    try { savedId = localStorage.getItem(INVITE_KEY) || ''; } catch { /* ignore */ }
+    try {
+      const res = await api('/api/share/status', {
+        method: 'POST',
+        body: JSON.stringify({ inviteId: savedId, deviceId: state.deviceId }),
+      });
+      if (res.hasInvite) {
+        targets.forEach((t) => syncInviteUi(res, t, silent));
+      }
+      return res;
+    } catch {
+      return null;
+    }
+  };
+
+  // Auto-refresh invite progress on page load and whenever user returns from LINE/Messenger
+  refreshAllInviteStatuses(true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      refreshAllInviteStatuses(true);
+    }
+  });
+
+  const wireShareFree = (cfg) => {
+    const btn = document.getElementById(cfg.btnId);
+    const checkBtn = document.getElementById(cfg.checkBtnId);
+    if (!btn) return;
+
+    if (checkBtn) {
+      checkBtn.addEventListener('click', async () => {
+        const old = checkBtn.textContent;
+        checkBtn.disabled = true;
+        checkBtn.textContent = '查詢邀請進度中…';
+        try {
+          const res = await refreshAllInviteStatuses(false);
+          if (res && (!res.hasInvite || !res.code)) {
+            const st = document.getElementById(cfg.statusId);
+            if (st) st.textContent = '尚未偵測到新好友點開連結（需由不同網路與裝置的好友造訪，自己開無痕不計次）；好友點開後再按此鈕即自動發碼。';
+          }
+        } finally {
+          checkBtn.disabled = false;
+          checkBtn.textContent = old;
+        }
+      });
+    }
+
+    btn.addEventListener('click', async () => {
+      const status = document.getElementById(cfg.statusId);
       btn.disabled = true;
       const oldLabel = btn.textContent;
-      let sharedChannel = 'copy';
 
       try {
+        btn.textContent = '產生專屬邀請連結中…';
+        const inv = await api('/api/share/invite', {
+          method: 'POST',
+          body: JSON.stringify({ kind: cfg.kind, deviceId: state.deviceId }),
+        });
+
+        const shareUrl = inv.inviteUrl;
+        const shareTitle = cfg.kind === 'synastry' ? '歲時星曆｜雙人合盤實測' : '歲時星曆｜台灣真太陽時八字紫微';
+        const shareText =
+          cfg.kind === 'synastry' && state.synastry
+            ? `剛測完我們的八字與紫微雙人合盤（${state.synastry.score} 分・${state.synastry.tier}），免費又不存個資，你也來看看：`
+            : '推薦「歲時星曆」，依台灣出生地校正真太陽時排八字與紫微，免費又不存個資：';
+
         if (navigator.share) {
           btn.textContent = '請選擇要分享的好友或社群…';
           await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
-          sharedChannel = 'web-share';
         } else {
-          // Desktop fallback: copy share text + open LINE share window
           const fullText = `${shareText}\n${shareUrl}`;
           try { await navigator.clipboard.writeText(fullText); } catch { /* ignore */ }
           window.open(
@@ -2114,29 +2217,14 @@ function initDeepUnlockBindings() {
             '_blank',
             'noopener,noreferrer,width=560,height=640'
           );
-          sharedChannel = 'line-web';
         }
 
-        btn.textContent = '核發免費單次解鎖碼中…';
-        const res = await api('/api/share/unlock', {
-          method: 'POST',
-          body: JSON.stringify({ channel: sharedChannel, deviceId: state.deviceId }),
-        });
-
-        codeInput.value = res.code;
-        if (res.remainingUses > 0) {
-          status.textContent = res.alreadyClaimed
-            ? `已為你帶入先前領取的免費解鎖碼（${res.code}，剩餘 ${res.remainingUses} 次），點上方「解鎖」立即開始！`
-            : `感謝分享！已自動填入你的免費解鎖碼（${res.code}），點「解鎖」即可免費體驗 1,500 字深度詳批！`;
-        } else {
-          status.textContent = `你的免費分享體驗次數（${res.code}）已使用完畢；如需再次深度詳批，可點下方購買單次解鎖碼。`;
-        }
-        codeInput.focus();
+        targets.forEach((t) => syncInviteUi(inv, t, t.kind !== cfg.kind));
       } catch (err) {
         if (err && err.name === 'AbortError') {
-          status.textContent = '已取消分享；完成分享給好友即可免費獲得 1 次深度詳批解鎖碼。';
+          status.textContent = '已取消分享；將專屬連結傳給 1 位新好友點開，即可免費獲得 1 次深度詳批（多邀多得，最多 5 次）。';
         } else {
-          status.textContent = `領取失敗：${err.message || err}`;
+          status.textContent = `建立邀請失敗：${err.message || err}`;
         }
       } finally {
         btn.disabled = false;
@@ -2145,18 +2233,7 @@ function initDeepUnlockBindings() {
     });
   };
 
-  wireShareFree({
-    kind: 'reading',
-    btnId: 'readingShareFreeBtn',
-    codeId: 'readingUnlockCode',
-    statusId: 'readingUnlockStatus',
-  });
-  wireShareFree({
-    kind: 'synastry',
-    btnId: 'synShareFreeBtn',
-    codeId: 'synUnlockCode',
-    statusId: 'synUnlockStatus',
-  });
+  targets.forEach(wireShareFree);
 
   const wire = ({ kind, formId, codeId, qId, btnId, statusId, outId, copyId, dlId }) => {
     const form = document.getElementById(formId);

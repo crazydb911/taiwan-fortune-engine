@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5.2.0" />
+  <link rel="stylesheet" href="/styles.css?v=5.3.0" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -215,7 +215,7 @@
 
         <!-- 互動追問區 -->
         <section class="followup-section">
-          <h2 class="section-heading">依盤問事 · 每日 5 次免費細問</h2>
+          <h2 class="section-heading">依盤問事 · 每日 1 次免費細問</h2>
           <div class="chat-thread" id="chatThread"></div>
 
           <div class="prompt-list" id="followupPrompts"></div>
@@ -289,8 +289,9 @@
           </div>
 
           <div class="share-unlock-bar">
-            <button type="button" class="btn-share-free" id="readingShareFreeBtn">分享給親友，獲贈 1 次深度詳批</button>
-            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享至 LINE／Threads 後自動填入專屬解鎖碼</span>
+            <button type="button" class="btn-share-free" id="readingShareFreeBtn">邀請好友造訪，每邀 1 位贈 1 次詳批</button>
+            <button type="button" class="text-link hidden" id="readingShareCheckBtn" style="margin-top:8px;">確認好友造訪進度</button>
+            <span class="quiet-note" id="readingShareHint" style="margin:6px 0 0;">專屬連結經 1 位新好友點開即自動贈 1 次（最多累積 5 次 · 多邀多得）</span>
           </div>
 
           <form class="unlock-form" id="readingUnlockForm">
@@ -546,8 +547,9 @@
           </div>
 
           <div class="share-unlock-bar">
-            <button type="button" class="btn-share-free" id="synShareFreeBtn">分享給對象或好友，獲贈 1 次雙人詳批</button>
-            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享至 LINE／Threads 後自動填入專屬解鎖碼</span>
+            <button type="button" class="btn-share-free" id="synShareFreeBtn">邀請好友造訪，每邀 1 位贈 1 次詳批</button>
+            <button type="button" class="text-link hidden" id="synShareCheckBtn" style="margin-top:8px;">確認好友造訪進度</button>
+            <span class="quiet-note" id="synShareHint" style="margin:6px 0 0;">專屬連結經 1 位新好友點開即自動贈 1 次（最多累積 5 次 · 多邀多得）</span>
           </div>
 
           <form class="unlock-form" id="synUnlockForm">
@@ -598,6 +600,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=5.2.0"></script>
+  <script src="/app.js?v=5.3.0"></script>
 </body>
 </html>

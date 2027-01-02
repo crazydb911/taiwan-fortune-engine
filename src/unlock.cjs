@@ -20,16 +20,17 @@ function ledgerPath() {
 
 function readLedger() {
   const fp = ledgerPath();
-  if (!fs.existsSync(fp)) return { schema: 2, codes: {}, orders: {}, shareClaims: {}, shareDaily: {} };
+  if (!fs.existsSync(fp)) return { schema: 3, codes: {}, orders: {}, shareClaims: {}, shareDaily: {}, invites: {} };
   try {
     const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-    if (!parsed || typeof parsed.codes !== 'object') return { schema: 2, codes: {}, orders: {}, shareClaims: {}, shareDaily: {} };
+    if (!parsed || typeof parsed.codes !== 'object') return { schema: 3, codes: {}, orders: {}, shareClaims: {}, shareDaily: {}, invites: {} };
     if (!parsed.orders || typeof parsed.orders !== 'object') parsed.orders = {};
     if (!parsed.shareClaims || typeof parsed.shareClaims !== 'object') parsed.shareClaims = {};
     if (!parsed.shareDaily || typeof parsed.shareDaily !== 'object') parsed.shareDaily = {};
+    if (!parsed.invites || typeof parsed.invites !== 'object') parsed.invites = {};
     return parsed;
   } catch {
-    return { schema: 2, codes: {}, orders: {}, shareClaims: {}, shareDaily: {} };
+    return { schema: 3, codes: {}, orders: {}, shareClaims: {}, shareDaily: {}, invites: {} };
   }
 }
 
@@ -364,6 +365,217 @@ function issueShareUnlockCode({ clientIp = '', deviceId = '', channel = 'share',
   };
 }
 
+const PREVIEW_BOT_RE = /line-poker|facebookexternalhit|facebot|twitterbot|slackbot|discordbot|telegrambot|whatsapp|applebot|googlebot|bingbot|baiduspider|yandexbot|curl\/|wget\/|python-requests|okhttp/i;
+
+function getShareLimits() {
+  return {
+    maxRewardsPerUser: Math.max(1, Math.min(20, Number(process.env.SHARE_MAX_REWARDS_PER_USER || 5) || 5)),
+    dailyCap: Math.max(1, Number(process.env.SHARE_UNLOCK_DAILY_CAP || 30) || 30),
+    publicOrigin: String(process.env.PUBLIC_ORIGIN || 'https://fortune.sunchiang.eu.cc').replace(/\/+$/, ''),
+  };
+}
+
+function buildOwnerIdentity(clientIp, deviceId) {
+  const cleanDev = String(deviceId || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  const ipHash = hashIdentifier(clientIp || 'unknown');
+  const devHash = cleanDev.length >= 8 ? hashIdentifier(cleanDev) : null;
+  const ownerKey = devHash ? `dev:${devHash}` : `ip:${ipHash}`;
+  return { ipHash, devHash, ownerKey };
+}
+
+function pruneInvites(ledger, now) {
+  const ttlMs = 30 * 86400 * 1000;
+  for (const [id, inv] of Object.entries(ledger.invites || {})) {
+    if (!inv || now - Date.parse(inv.createdAt || 0) > ttlMs) {
+      delete ledger.invites[id];
+    }
+  }
+}
+
+function formatInviteForOwner(inv, ledger, maxRewards, publicOrigin) {
+  const entry = inv.code ? ledger.codes[inv.code] : null;
+  const hashSuffix = inv.kind === 'synastry' ? '#synastry' : '';
+  return {
+    ok: true,
+    inviteId: inv.inviteId,
+    inviteUrl: `${publicOrigin}/?ref=${inv.inviteId}${hashSuffix}`,
+    verifiedClicks: Number(inv.verifiedClicks || 0),
+    requiredClicks: 1,
+    maxRewards,
+    unlocked: Boolean(entry),
+    code: entry ? entry.code : null,
+    remainingUses: entry ? entry.remainingUses : 0,
+    totalEarned: entry ? entry.maxUses : 0,
+    expiresAt: entry ? entry.expiresAt : inv.expiresAt,
+  };
+}
+
+function createOrGetShareInvite({ clientIp = '', deviceId = '', kind = 'reading' } = {}) {
+  const { ipHash, devHash, ownerKey } = buildOwnerIdentity(clientIp, deviceId);
+  const { maxRewardsPerUser, publicOrigin } = getShareLimits();
+  const ledger = readLedger();
+  const now = Date.now();
+  pruneInvites(ledger, now);
+
+  // Reuse existing active invite owned by this device/IP
+  const existing = Object.values(ledger.invites || {}).find((v) => v && v.ownerKey === ownerKey);
+  if (existing) {
+    if (kind && (kind === 'reading' || kind === 'synastry') && existing.kind !== kind) {
+      existing.kind = kind;
+      writeLedger(ledger);
+    }
+    return formatInviteForOwner(existing, ledger, maxRewardsPerUser, publicOrigin);
+  }
+
+  // Secondary anti-abuse guard: at most 3 distinct inviters from the exact same IP in 30 days
+  const sameIpInvites = Object.values(ledger.invites || {}).filter((v) => v && v.ownerIpHash === ipHash).length;
+  if (sameIpInvites >= 3) {
+    return {
+      ok: false,
+      error: '此網路環境近 30 天邀請名額已達上限，請直接取得單次解鎖碼或改日再試',
+    };
+  }
+
+  let inviteId = randomChunk(8);
+  while (ledger.invites[inviteId]) inviteId = randomChunk(8);
+  const createdAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + 30 * 86400 * 1000).toISOString();
+
+  const inv = {
+    inviteId,
+    ownerKey,
+    ownerIpHash: ipHash,
+    ownerDevHash: devHash,
+    kind: kind === 'synastry' ? 'synastry' : 'reading',
+    createdAt,
+    expiresAt,
+    verifiedClicks: 0,
+    visitorIpHashes: [],
+    visitorDevHashes: [],
+    code: null,
+  };
+  ledger.invites[inviteId] = inv;
+  writeLedger(ledger);
+  return formatInviteForOwner(inv, ledger, maxRewardsPerUser, publicOrigin);
+}
+
+function getShareInviteStatus({ inviteId = '', clientIp = '', deviceId = '' } = {}) {
+  const { ownerKey } = buildOwnerIdentity(clientIp, deviceId);
+  const { maxRewardsPerUser, publicOrigin } = getShareLimits();
+  const ledger = readLedger();
+  const now = Date.now();
+  pruneInvites(ledger, now);
+
+  const normId = String(inviteId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  let inv = null;
+  if (normId && ledger.invites[normId]) {
+    // Security: ONLY return unlock code when caller owns this invite!
+    if (ledger.invites[normId].ownerKey === ownerKey) {
+      inv = ledger.invites[normId];
+    } else {
+      return { ok: false, error: '無權查看此邀請進度' };
+    }
+  } else {
+    inv = Object.values(ledger.invites || {}).find((v) => v && v.ownerKey === ownerKey) || null;
+  }
+
+  if (!inv) {
+    return { ok: true, hasInvite: false, verifiedClicks: 0, maxRewards: maxRewardsPerUser, unlocked: false, code: null, remainingUses: 0 };
+  }
+  return { hasInvite: true, ...formatInviteForOwner(inv, ledger, maxRewardsPerUser, publicOrigin) };
+}
+
+function recordShareInviteVisit({ inviteId = '', visitorIp = '', visitorDeviceId = '', userAgent = '' } = {}) {
+  const normId = String(inviteId || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!normId || normId.length < 6 || normId.length > 16) {
+    return { ok: true, counted: false, reason: 'invalid_invite' };
+  }
+  if (PREVIEW_BOT_RE.test(String(userAgent || ''))) {
+    return { ok: true, counted: false, reason: 'preview_bot' };
+  }
+
+  const ledger = readLedger();
+  const now = Date.now();
+  pruneInvites(ledger, now);
+
+  const inv = ledger.invites[normId];
+  if (!inv) {
+    return { ok: true, counted: false, reason: 'not_found' };
+  }
+
+  const { maxRewardsPerUser, dailyCap } = getShareLimits();
+  if (Number(inv.verifiedClicks || 0) >= maxRewardsPerUser) {
+    return { ok: true, counted: false, reason: 'max_rewards_reached', verifiedClicks: inv.verifiedClicks, maxRewards: maxRewardsPerUser };
+  }
+
+  const { ipHash: visIpHash, devHash: visDevHash } = buildOwnerIdentity(visitorIp, visitorDeviceId);
+  // Strict anti-self-click: reject if same IP OR same device as inviter
+  if (visIpHash && inv.ownerIpHash && visIpHash === inv.ownerIpHash) {
+    return { ok: true, counted: false, reason: 'self_ip' };
+  }
+  if (visDevHash && inv.ownerDevHash && visDevHash === inv.ownerDevHash) {
+    return { ok: true, counted: false, reason: 'self_device' };
+  }
+
+  // Deduplicate same friend clicking repeatedly
+  inv.visitorIpHashes = Array.isArray(inv.visitorIpHashes) ? inv.visitorIpHashes : [];
+  inv.visitorDevHashes = Array.isArray(inv.visitorDevHashes) ? inv.visitorDevHashes : [];
+  if (visIpHash && inv.visitorIpHashes.includes(visIpHash)) {
+    return { ok: true, counted: false, reason: 'duplicate_ip' };
+  }
+  if (visDevHash && inv.visitorDevHashes.includes(visDevHash)) {
+    return { ok: true, counted: false, reason: 'duplicate_device' };
+  }
+
+  // Global daily reward cap
+  const todayKey = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const todayCount = Number(ledger.shareDaily[todayKey] || 0);
+  if (todayCount >= dailyCap) {
+    return { ok: true, counted: false, reason: 'daily_cap_reached' };
+  }
+
+  inv.verifiedClicks = Number(inv.verifiedClicks || 0) + 1;
+  if (visIpHash) inv.visitorIpHashes.push(visIpHash);
+  if (visDevHash) inv.visitorDevHashes.push(visDevHash);
+
+  const expiresAt = new Date(now + 30 * 86400 * 1000).toISOString();
+  if (!inv.code || !ledger.codes[inv.code]) {
+    const code = `STAR-${randomChunk(4)}-${randomChunk(4)}`;
+    inv.code = code;
+    ledger.codes[code] = {
+      code,
+      tier: 'deep-report',
+      label: `invite-reward:${inv.inviteId}`,
+      maxUses: 1,
+      remainingUses: 1,
+      createdAt: new Date(now).toISOString(),
+      expiresAt,
+      usedAt: [],
+    };
+  } else {
+    const entry = ledger.codes[inv.code];
+    entry.maxUses = Number(entry.maxUses || 0) + 1;
+    entry.remainingUses = Number(entry.remainingUses || 0) + 1;
+    entry.expiresAt = expiresAt;
+  }
+
+  ledger.shareDaily[todayKey] = todayCount + 1;
+  const dayKeys = Object.keys(ledger.shareDaily).sort();
+  if (dayKeys.length > 14) {
+    for (const oldKey of dayKeys.slice(0, dayKeys.length - 14)) {
+      delete ledger.shareDaily[oldKey];
+    }
+  }
+
+  writeLedger(ledger);
+  return {
+    ok: true,
+    counted: true,
+    verifiedClicks: inv.verifiedClicks,
+    maxRewards: maxRewardsPerUser,
+  };
+}
+
 module.exports = {
   issueCode,
   listCodes,
@@ -374,4 +586,7 @@ module.exports = {
   revokeOrderCode,
   claimOrderCode,
   issueShareUnlockCode,
+  createOrGetShareInvite,
+  getShareInviteStatus,
+  recordShareInviteVisit,
 };
