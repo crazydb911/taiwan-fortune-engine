@@ -558,7 +558,7 @@ async function init() {
         ? '台灣曆法即時同步'
         : '即時排盤就緒';
     document.getElementById('telemetryEngine').textContent = modeBadge;
-    document.getElementById('engineModeNote').textContent = '免註冊 · 不留存個人生日';
+    document.getElementById('engineModeNote').textContent = '免註冊 · 不存個資';
     renderLiveEphemeris(st.liveEphemeris);
 
     if (!state.publicMode) {
