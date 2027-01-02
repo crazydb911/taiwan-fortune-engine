@@ -103,7 +103,16 @@ function serveStatic(res, urlPath) {
     return;
   }
   const ext = path.extname(resolved).toLowerCase();
-  const data = fs.readFileSync(resolved);
+  let data = fs.readFileSync(resolved);
+  if (ext === '.html') {
+    const adClient = String(process.env.ADSENSE_CLIENT_ID || '').trim();
+    if (adClient && /^ca-pub-\d{10,20}$/.test(adClient)) {
+      const inject =
+        `\n  <meta name="google-adsense-account" content="${adClient}" />` +
+        `\n  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adClient}" crossorigin="anonymous"></script>\n</head>`;
+      data = Buffer.from(data.toString('utf8').replace('</head>', inject), 'utf8');
+    }
+  }
   const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=300';
   res.writeHead(200, {
     ...SECURITY_HEADERS,

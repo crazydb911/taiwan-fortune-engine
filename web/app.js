@@ -361,6 +361,10 @@ function initAdSense(cfg) {
   if (!wrap || !body) return;
   wrap.classList.remove('hidden');
   body.innerHTML = `<ins class="adsbygoogle" style="display:block" data-ad-client="${esc(cfg.clientId)}" data-ad-slot="${esc(cfg.slotId)}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+  if (document.querySelector('script[src*="adsbygoogle.js"]')) {
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch { /* ignore */ }
+    return;
+  }
   const script = document.createElement('script');
   script.async = true;
   script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(cfg.clientId)}`;
