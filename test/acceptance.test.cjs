@@ -397,11 +397,27 @@ async function runAll() {
     }
 
     // Public hardened mode must block client-supplied LLM SSRF proxy while supporting controlled one-time deep report unlock
+    let mockPremiumMode = 'ok';
     const mockPremium = http.createServer((req, res) => {
       if (req.url === '/v1/chat/completions') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        if (mockPremiumMode === 'reasoning_only') {
+          res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '', reasoning_content: 'only internal thinking' } }] }));
+          return;
+        }
+        if (mockPremiumMode === 'truncated') {
+          res.end(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '### 一、殘稿'.repeat(30) } }] }));
+          return;
+        }
+        const fullText = [
+          '<think>hidden</think>',
+          '### 一、專屬詳批與核心盲點',
+          '已通過伺服器端受控解鎖碼驗證。從雙方八字四柱與紫微命宮及夫妻宮綜合觀察，你們的核心磁場互補度高，但在壓力事件來臨時，彼此處理情緒的節奏截然不同，一方傾向先獨處消化、另一方希望立刻把話講清楚。',
+          '### 二、實際分工與避雷建議',
+          '建議在重大金錢或職涯決定前，預留二十四小時冷靜期並把關鍵條件條列討論，避免在疲憊時做情緒化表態；同時維持每週一次不滑手機的深度對話，能讓長期信任感穩定提升。',
+        ].join('\n');
         res.end(JSON.stringify({
-          choices: [{ message: { content: '<think>hidden</think>### 一、專屬詳批\n已通過伺服器端受控解鎖碼驗證。' } }],
+          choices: [{ finish_reason: 'stop', message: { content: fullText } }],
         }));
         return;
       }
@@ -531,6 +547,32 @@ async function runAll() {
       } finally {
         process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL = savedUrl;
       }
+
+      // P0 quality gate regression: reasoning-only or truncated (finish_reason=length) output MUST return 503 and REFUND the unlock code
+      const qualityCode = issueCode({ uses: 1, label: 'quality-gate-test', expiresDays: 1 });
+      mockPremiumMode = 'reasoning_only';
+      const rOnly = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlockCode: qualityCode.code, synastry: synSample }),
+      });
+      assert.equal(rOnly.status, 503);
+
+      mockPremiumMode = 'truncated';
+      const rTrunc = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlockCode: qualityCode.code, synastry: synSample }),
+      });
+      assert.equal(rTrunc.status, 503);
+
+      mockPremiumMode = 'ok';
+      const rOkAfterRefund = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unlockCode: qualityCode.code, synastry: synSample }),
+      });
+      assert.equal(rOkAfterRefund.status, 200);
 
       // Portaly Webhook: HMAC-SHA256 verification, strict productId enforcement, idempotent paid order issuance, LINE claim anti-hijack, and refund revocation
       const prevPortalySecret = process.env.PORTALY_WEBHOOK_SECRET;

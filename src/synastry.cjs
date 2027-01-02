@@ -44,27 +44,45 @@ function isHalfTrine(a, b) {
 }
 
 function analyzeBranchPair(a, b, label) {
-  if (!a || !b) return { label, type: '平和', score: 65, tone: 'neutral', note: `${label}互動平穩。` };
+  if (!a || !b) return { label, type: '平和', relations: ['平和'], score: 65, tone: 'neutral', note: `${label}互動平穩。` };
   const pair = a + b;
-  if (BRANCH_SIX_HARMONY.has(pair)) {
-    return { label, type: '六合', score: 92, tone: 'positive', note: `${label}「${a}與${b}」成六合，日常默契與生活磨合成本偏低。` };
+  const rels = [];
+  let score = 70;
+
+  if (BRANCH_SIX_HARMONY.has(pair)) { rels.push('六合'); score += 22; }
+  if (isHalfTrine(a, b)) { rels.push('半三合'); score += 14; }
+  if (BRANCH_SIX_CLASH.has(pair)) { rels.push('六沖'); score -= 26; }
+  if (BRANCH_SIX_HARM.has(pair)) { rels.push('六害'); score -= 18; }
+  if (BRANCH_PENALTY.has(pair) || (a === b && SELF_PENALTY.has(a))) { rels.push('相刑'); score -= 16; }
+  if (a === b && !SELF_PENALTY.has(a)) { rels.push('同支'); score += 4; }
+
+  score = Math.max(36, Math.min(94, score));
+  if (!rels.length) {
+    return { label, type: '平和', relations: ['平和'], score: 70, tone: 'neutral', note: `${label}「${a}與${b}」無顯著刑沖合害，相處溫度高度取決於後天溝通與共識。` };
   }
-  if (isHalfTrine(a, b)) {
-    return { label, type: '半三合', score: 84, tone: 'positive', note: `${label}「${a}與${b}」成半三合（拱合之象），長期方向與價值觀較易對齊。` };
+
+  const hasPos = rels.includes('六合') || rels.includes('半三合');
+  const hasNeg = rels.includes('六沖') || rels.includes('六害') || rels.includes('相刑');
+  const type = rels.length > 1 ? rels.join('帶') : rels[0];
+  const tone = hasPos && hasNeg ? 'neutral' : hasNeg ? 'tension' : hasPos ? 'positive' : 'neutral';
+
+  let note = '';
+  if (hasPos && hasNeg) {
+    note = `${label}「${a}與${b}」屬複合關係（${rels.join('＋')}），既有默契牽引也暗藏磨合壓力，屬於越親近越需要把界線講明白的組合。`;
+  } else if (rels.includes('六合')) {
+    note = `${label}「${a}與${b}」成六合，日常默契與生活磨合成本偏低。`;
+  } else if (rels.includes('半三合')) {
+    note = `${label}「${a}與${b}」成半三合（拱合之象），長期方向與價值觀較易對齊。`;
+  } else if (rels.includes('六沖')) {
+    note = `${label}「${a}與${b}」直接相沖${rels.includes('相刑') ? '且帶相刑' : ''}，張力與火花強，意見分歧時最忌情緒硬碰硬。`;
+  } else if (rels.includes('六害')) {
+    note = `${label}「${a}與${b}」見六害${rels.includes('相刑') ? '並帶相刑' : ''}，表面沒大吵但容易因小事累積委屈，需要即時把話說開。`;
+  } else if (rels.includes('相刑')) {
+    note = `${label}「${a}與${b}」見地支相刑，壓力來臨時容易互相較勁或陷入內耗，需提前講明界線。`;
+  } else {
+    note = `${label}同為「${a}」，生活步調與習慣相似，優點同步但也容易放大相同盲點。`;
   }
-  if (BRANCH_SIX_CLASH.has(pair)) {
-    return { label, type: '六沖', score: 44, tone: 'tension', note: `${label}「${a}與${b}」直接相沖，張力與火花強，意見分歧時最忌情緒硬碰硬。` };
-  }
-  if (BRANCH_SIX_HARM.has(pair)) {
-    return { label, type: '六害', score: 52, tone: 'tension', note: `${label}「${a}與${b}」帶六害（穿害），表面沒大吵但容易因小事累積委屈，需要即時把話說開。` };
-  }
-  if (BRANCH_PENALTY.has(pair) || (a === b && SELF_PENALTY.has(a))) {
-    return { label, type: '相刑', score: 50, tone: 'tension', note: `${label}「${a}與${b}」見地支相刑，壓力來臨時容易互相較勁或陷入內耗，需提前講明界線。` };
-  }
-  if (a === b) {
-    return { label, type: '同支', score: 74, tone: 'neutral', note: `${label}同為「${a}」，生活步調與習慣相似，優點同步但也容易放大相同盲點。` };
-  }
-  return { label, type: '平和', score: 70, tone: 'neutral', note: `${label}「${a}與${b}」無顯著刑沖合害，相處溫度高度取決於後天溝通與共識。` };
+  return { label, type, relations: rels, score, tone, note };
 }
 
 function analyzeDayMasters(dmA, dmB, relationType) {

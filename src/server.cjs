@@ -23,7 +23,7 @@ const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
 const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode, issueShareUnlockCode } = require('./unlock.cjs');
-const { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
+const { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getCachedDivinationAi, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
 const HEAVY_WORK_GATE = new Semaphore(2, 24);
@@ -655,27 +655,38 @@ function createAppServer({ publicMode = false } = {}) {
           : `ip-${crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16)}`;
         const data = drawDailyLot({ topic, question, seed, clientKey });
 
-        // Share the unified daily free-AI quota across follow-ups & AI divination (cached hits cost 0 quota!)
+        // Share the unified daily free-AI quota across follow-ups & AI divination (cached hits cost ZERO quota!)
         if (question && !seed && getPremiumLlmConfig().configured) {
-          const quotaKey = deviceId.length >= 8 ? `dev:${deviceId}` : `ip:${ip}`;
-          // Try cache first via interpretDivinationWithAi? Check quota only on uncached or simply reserve quota cleanly:
-          const quota = consumeFreeAiQuota(quotaKey);
-          if (quota.allowed) {
-            const aiRes = await interpretDivinationWithAi({
-              hexagram: data.hexagram,
-              transformedHexagram: data.transformedHexagram,
-              movingYao: data.movingYao,
-              topic: data.topic,
-              question,
-              lockedDate: data.lockedDate,
-            });
-            if (aiRes && aiRes.reply) {
-              data.directAnswer = aiRes.reply;
-              data.aiInterpreted = true;
-              data.remainingFreeAi = quota.remaining;
-            }
+          const cachedReply = getCachedDivinationAi({
+            hexagram: data.hexagram,
+            movingYao: data.movingYao,
+            question,
+            lockedDate: data.lockedDate,
+          });
+          if (cachedReply) {
+            data.directAnswer = cachedReply;
+            data.aiInterpreted = true;
+            data.cached = true;
           } else {
-            data.quotaNote = '今日免費 AI 解卦額度已用完，以下提供正統本卦、動爻與變卦象義參考。';
+            const quotaKey = deviceId.length >= 8 ? `dev:${deviceId}` : `ip:${ip}`;
+            const quota = consumeFreeAiQuota(quotaKey);
+            if (quota.allowed) {
+              const aiRes = await interpretDivinationWithAi({
+                hexagram: data.hexagram,
+                transformedHexagram: data.transformedHexagram,
+                movingYao: data.movingYao,
+                topic: data.topic,
+                question,
+                lockedDate: data.lockedDate,
+              });
+              if (aiRes && aiRes.reply) {
+                data.directAnswer = aiRes.reply;
+                data.aiInterpreted = true;
+                data.remainingFreeAi = quota.remaining;
+              }
+            } else {
+              data.quotaNote = '今日免費 AI 解卦額度已用完，以下提供正統本卦、動爻與變卦象義參考。';
+            }
           }
         }
         sendJson(res, 200, { ok: true, data });

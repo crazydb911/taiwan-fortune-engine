@@ -1330,39 +1330,39 @@ async function runDrawLot() {
     .then((r) => { apiRes = r; apiDone = true; })
     .catch((e) => { apiErr = e; apiDone = true; });
 
-  // Run authentic 6-throw bronze coin casting animation while waiting for server/AI
+  // Spin bronze coins continuously while fetching the real hexagram + AI interpretation,
+  // then render the EXACT real 6 lines (初爻→上爻) in sync with the true drawn hexagram!
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  for (let i = 0; i < 6; i++) {
-    stepIdx = i + 1;
-    badge.textContent = `第 ${stepIdx} 擲 · ${yaoTitles[i]}落定`;
-    sub.textContent = i < 5 ? '三枚銅錢翻轉中，正在逐爻顯像…' : qText ? '六爻已成！老師正依本卦、動爻與變卦為你直球解讀…' : '六爻已成，正在展開卦象…';
-    coins.forEach((c) => c.classList.add('flipping'));
-    await sleep(apiDone ? 260 : 520);
-    // Briefly show settled coin face & tentative line (will be replaced by exact real hexagram bits!)
-    const bit = apiRes?.data?.hexagram?.bits?.[i] ?? (Math.random() > 0.5 ? 1 : 0);
-    const isMoving = apiRes?.data?.movingYao?.index === stepIdx;
-    coins.forEach((c, ci) => {
-      c.classList.remove('flipping');
-      c.classList.toggle('yin', (ci + bit) % 2 === 0);
-    });
-    const row = document.createElement('div');
-    row.className = 'yao-row';
-    const cls = isMoving ? 'yao-bar moving' : 'yao-bar';
-    row.innerHTML = bit === 1 ? `<span class="${cls}"></span>` : `<span class="${cls}"></span><span class="${cls}"></span>`;
-    liveLines.appendChild(row);
-    await sleep(apiDone ? 120 : 240);
-  }
-
-  if (!apiDone) {
-    badge.textContent = '六爻已成 · 正在深度解卦';
-    coins.forEach((c) => c.classList.remove('flipping'));
-    sub.textContent = '正在對照本卦、動爻與變卦回答你的問題，請稍候數秒…';
-    await fetchPromise;
-  }
+  badge.textContent = '三枚銅錢感應翻轉中…';
+  sub.textContent = qText ? '正在依所問定卦並推演本卦、動爻與變卦…' : '正在感應本卦六爻…';
+  await Promise.all([fetchPromise, sleep(750)]);
 
   try {
     if (apiErr) throw apiErr;
     const res = apiRes;
+    const realBits = res.data.hexagram?.bits || [1, 0, 1, 0, 1, 1];
+    const realMoving = res.data.movingYao?.index || 0;
+
+    // Reveal the 6 TRUE hexagram lines sequentially (100% faithful to the final hexagram!)
+    for (let i = 0; i < 6; i++) {
+      stepIdx = i + 1;
+      const bit = realBits[i];
+      const isMoving = realMoving === stepIdx;
+      badge.textContent = `第 ${stepIdx} 擲 · ${yaoTitles[i]}（${bit === 1 ? '陽爻' : '陰爻'}${isMoving ? '・動' : ''}）`;
+      sub.textContent = i < 5 ? '銅錢落定顯像中…' : '六爻皆定，展開本卦與變卦解讀！';
+      coins.forEach((c, ci) => {
+        c.classList.remove('flipping');
+        c.classList.toggle('yin', bit === 0 ? ci < 2 : ci === 0);
+      });
+      const row = document.createElement('div');
+      row.className = 'yao-row';
+      const cls = isMoving ? 'yao-bar moving' : 'yao-bar';
+      row.innerHTML = bit === 1 ? `<span class="${cls}"></span>` : `<span class="${cls}"></span><span class="${cls}"></span>`;
+      liveLines.appendChild(row);
+      await sleep(210);
+      if (i < 5) coins.forEach((c) => c.classList.add('flipping'));
+    }
+    await sleep(260);
     state.lastLot = res.data;
     const h = res.data.hexagram;
     const t = res.data.transformedHexagram || null;

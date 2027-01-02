@@ -16,6 +16,14 @@ const DIVINATION_AI_CACHE = new Map();
 
 const STRICT_ZH_TW_RULE = '一律使用自然道地的台灣繁體中文，嚴禁夾雜任何英文單字（例如 impulsively、overwork、strongest 等）或簡體字，禁止輸出思考過程。';
 
+function getCachedDivinationAi({ hexagram, movingYao, question, lockedDate }) {
+  const q = String(question || '').trim().slice(0, 120);
+  if (!q) return null;
+  const normQ = q.toLowerCase().replace(/[\s？?！!。，,、；;：「」『』（）()]+/g, '');
+  const cacheKey = `${lockedDate}|${hexagram.code}|${movingYao?.index || 1}|${normQ}`;
+  return DIVINATION_AI_CACHE.get(cacheKey) || null;
+}
+
 async function interpretDivinationWithAi({ hexagram, transformedHexagram, movingYao, topic, question, lockedDate }) {
   const q = String(question || '').trim().slice(0, 120);
   if (!q) return null;
@@ -296,14 +304,27 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
         throw new Error(`深度詳批引擎暫時無法連線（HTTP ${resp.status}：${errText.slice(0, 120)}）`);
       }
       const data = await resp.json();
-      const msg = data.choices?.[0]?.message || {};
+      const choice = data.choices?.[0] || {};
+      const msg = choice.message || {};
+      const finishReason = String(choice.finish_reason || '');
       let content = String(msg.content || '').trim();
-      // Strip optional reasoning/think blocks if a reasoning model emits them
+      // Strip optional reasoning/think blocks — NEVER substitute reasoning_content as paid report body!
       content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-      if (!content && typeof msg.reasoning_content === 'string') {
-        content = msg.reasoning_content.trim();
+      if (!content) {
+        const err = new Error('深度詳批模型未回傳有效正文，本次未扣除您的解鎖碼次數，請稍後重試');
+        err.statusCode = 503;
+        throw err;
       }
-      if (!content) throw new Error('深度詳批模型未回傳內容');
+      if (finishReason === 'length') {
+        const err = new Error('深度詳批報告生成遭截斷，為保障品質本次未扣除您的解鎖碼次數，請重試');
+        err.statusCode = 503;
+        throw err;
+      }
+      if (content.length < 180) {
+        const err = new Error('深度詳批內容過短未達標準，本次未扣除您的解鎖碼次數，請稍後重試');
+        err.statusCode = 503;
+        throw err;
+      }
       return {
         engine: 'premium-ai',
         model: cfg.model,
@@ -318,4 +339,4 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
   }
 }
 
-module.exports = { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getPremiumLlmConfig, GLOBAL_AI_GATE, PREMIUM_AI_GATE };
+module.exports = { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getCachedDivinationAi, getPremiumLlmConfig, GLOBAL_AI_GATE, PREMIUM_AI_GATE };
