@@ -51,8 +51,23 @@ const EL_META = {
 };
 
 const LLM_KEY = 'taiwan_fortune_llm_v35';
+const DEVICE_ID_KEY = 'taiwan_fortune_device_v5';
+
+function getOrCreateDeviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id || id.length < 12) {
+      id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+}
 
 const state = {
+  deviceId: getOrCreateDeviceId(),
   publicMode: true,
   cities: {},
   selectedTopic: 'love',
@@ -528,12 +543,6 @@ async function init() {
     runAlmanacSearch();
   });
 
-  document.getElementById('lotTopicStrip').addEventListener('click', (e) => {
-    const chip = e.target.closest('.event-chip');
-    if (!chip) return;
-    state.lotTopic = chip.dataset.lotTopic;
-    document.querySelectorAll('#lotTopicStrip .event-chip').forEach((c) => c.classList.toggle('active', c === chip));
-  });
   document.getElementById('drawLotBtn').addEventListener('click', runDrawLot);
 
   initSynastryBindings();
@@ -732,7 +741,7 @@ function updateReadingLockedHook() {
   const weakEl = elPairs[0] ? (EL_META[elPairs[0][0]]?.label || elPairs[0][0]) : '';
   const jiText = ji ? `【${ji.star}化忌落${ji.palace}】` : '本命核心盲點';
   const luText = lu ? `與【${lu.star}化祿在${lu.palace}】的突破口` : '與流年關鍵機會';
-  lead.textContent = `已鎖定你的「${b.dayMaster}日主 × ${b.annual.year} ${b.annual.ganZhi}流年」真實盤面，偵測到${jiText}${luText}${weakEl ? `（五行偏弱：${weakEl}）` : ''}——下方 1,500 字詳批已就緒：`;
+  lead.textContent = `已鎖定你的「${b.dayMaster}日主 × ${b.annual.year} ${b.annual.ganZhi}流年」真實盤面，偵測到${jiText}${luText}${weakEl ? `（五行偏弱：${weakEl}）` : ''}——輸入解鎖碼即可即時生成 1,500 字詳批：`;
 }
 
 function renderFollowupSuggestions(list) {
@@ -821,6 +830,7 @@ async function askFollowup(question) {
         body: JSON.stringify({
           mode: 'offline',
           smartFollowup: true,
+          deviceId: state.deviceId,
           messages: state.chatHistory,
           context: { bazi: state.bazi, ziwei: state.ziwei, almanac: state.almanacReport },
         }),
@@ -1287,32 +1297,106 @@ async function toggleAlmanacHours(btn) {
 async function runDrawLot() {
   const btn = document.getElementById('drawLotBtn');
   const qText = document.getElementById('lotQuestion').value.trim();
+  const stage = document.getElementById('lotCastStage');
+  const card = document.getElementById('lotResultCard');
+  const badge = document.getElementById('castStepBadge');
+  const sub = document.getElementById('castSubText');
+  const liveLines = document.getElementById('castLiveLines');
+  const coins = [...document.querySelectorAll('#castCoins .coin-disc')];
+
   btn.disabled = true;
-  btn.textContent = qText ? '依所問定卦並直球解卦中…' : '六爻定卦中…';
+  btn.textContent = '銅錢起卦中…';
+  card.classList.add('hidden');
+  stage.classList.remove('hidden');
+  liveLines.innerHTML = '';
+  coins.forEach((c) => { c.classList.remove('yin'); c.classList.add('flipping'); });
   pulseCosmos(2.2);
-  try {
-    const res = await api('/api/divination/draw', {
-      method: 'POST',
-      body: JSON.stringify({
-        topic: state.lotTopic,
-        question: qText,
-      }),
+  stage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  const yaoTitles = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
+  let stepIdx = 0;
+  let apiDone = false;
+  let apiRes = null;
+  let apiErr = null;
+
+  const fetchPromise = api('/api/divination/draw', {
+    method: 'POST',
+    body: JSON.stringify({
+      topic: 'overview',
+      question: qText,
+      deviceId: state.deviceId,
+    }),
+  })
+    .then((r) => { apiRes = r; apiDone = true; })
+    .catch((e) => { apiErr = e; apiDone = true; });
+
+  // Run authentic 6-throw bronze coin casting animation while waiting for server/AI
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 6; i++) {
+    stepIdx = i + 1;
+    badge.textContent = `第 ${stepIdx} 擲 · ${yaoTitles[i]}落定`;
+    sub.textContent = i < 5 ? '三枚銅錢翻轉中，正在逐爻顯像…' : qText ? '六爻已成！老師正依本卦、動爻與變卦為你直球解讀…' : '六爻已成，正在展開卦象…';
+    coins.forEach((c) => c.classList.add('flipping'));
+    await sleep(apiDone ? 260 : 520);
+    // Briefly show settled coin face & tentative line (will be replaced by exact real hexagram bits!)
+    const bit = apiRes?.data?.hexagram?.bits?.[i] ?? (Math.random() > 0.5 ? 1 : 0);
+    const isMoving = apiRes?.data?.movingYao?.index === stepIdx;
+    coins.forEach((c, ci) => {
+      c.classList.remove('flipping');
+      c.classList.toggle('yin', (ci + bit) % 2 === 0);
     });
+    const row = document.createElement('div');
+    row.className = 'yao-row';
+    const cls = isMoving ? 'yao-bar moving' : 'yao-bar';
+    row.innerHTML = bit === 1 ? `<span class="${cls}"></span>` : `<span class="${cls}"></span><span class="${cls}"></span>`;
+    liveLines.appendChild(row);
+    await sleep(apiDone ? 120 : 240);
+  }
+
+  if (!apiDone) {
+    badge.textContent = '六爻已成 · 正在深度解卦';
+    coins.forEach((c) => c.classList.remove('flipping'));
+    sub.textContent = '正在對照本卦、動爻與變卦回答你的問題，請稍候數秒…';
+    await fetchPromise;
+  }
+
+  try {
+    if (apiErr) throw apiErr;
+    const res = apiRes;
     state.lastLot = res.data;
     const h = res.data.hexagram;
+    const t = res.data.transformedHexagram || null;
     const movingIdx = res.data.movingYao?.index || 0;
     const movingLabel = res.data.movingYao?.label || '';
-    const bits = HEXAGRAM_BITS[h.code] || [1, 0, 1, 0, 1, 1];
-    const yaoHtml = bits
-      .map((bit, i) => {
-        const delay = `${i * 75}ms`;
-        const isMoving = i + 1 === movingIdx;
-        const cls = isMoving ? 'yao-bar moving' : 'yao-bar';
-        return bit === 1
-          ? `<div class="yao-row" style="animation-delay:${delay};"><span class="${cls}"></span></div>`
-          : `<div class="yao-row" style="animation-delay:${delay};"><span class="${cls}"></span><span class="${cls}"></span></div>`;
-      })
-      .join('');
+
+    const renderBits = (bits, highlightIdx = 0) =>
+      (bits || [1, 0, 1, 0, 1, 1])
+        .map((bit, i) => {
+          const delay = `${i * 55}ms`;
+          const cls = i + 1 === highlightIdx ? 'yao-bar moving' : 'yao-bar';
+          return bit === 1
+            ? `<div class="yao-row" style="animation-delay:${delay};"><span class="${cls}"></span></div>`
+            : `<div class="yao-row" style="animation-delay:${delay};"><span class="${cls}"></span><span class="${cls}"></span></div>`;
+        })
+        .join('');
+
+    const dualHexHtml = t
+      ? `<div class="hex-dual-row">
+           <div class="hex-dual-col">
+             <div class="hexagram-lines" aria-label="本卦六爻">${renderBits(h.bits, movingIdx)}</div>
+             <div class="quiet-note" style="margin:0;">本卦（現況）</div>
+             <div class="serif" style="font-size:20px;font-weight:600;color:#ffffff;margin-top:2px;">${esc(h.name)}</div>
+             <div style="font-size:11.5px;color:var(--cyan);">${esc(h.level)} · ${esc(movingLabel)}</div>
+           </div>
+           <div class="hex-dual-arrow" aria-hidden="true">→</div>
+           <div class="hex-dual-col">
+             <div class="hexagram-lines" aria-label="變卦六爻">${renderBits(t.bits, 0)}</div>
+             <div class="quiet-note" style="margin:0;">變卦（走向）</div>
+             <div class="serif" style="font-size:20px;font-weight:600;color:#ffffff;margin-top:2px;">${esc(t.name)}</div>
+             <div style="font-size:11.5px;color:var(--amber);">${esc(t.level)}</div>
+           </div>
+         </div>`
+      : `<div class="hexagram-lines" aria-label="六爻卦象">${renderBits(h.bits, movingIdx)}</div>`;
 
     const directBlock = res.data.directAnswer
       ? `<div class="lot-direct-box">
@@ -1320,15 +1404,15 @@ async function runDrawLot() {
            <div class="reading-prose">${renderMarkdown(res.data.directAnswer)}</div>
          </div>`
       : `<div class="reading-prose">
+           ${res.data.quotaNote ? `<blockquote>${esc(res.data.quotaNote)}</blockquote>` : ''}
            <p>${esc(res.data.focusedAdvice)}</p>
            <p><strong>今日建議行動：</strong>${esc(h.action)}</p>
          </div>`;
 
-    const card = document.getElementById('lotResultCard');
+    stage.classList.add('hidden');
     card.classList.remove('hidden');
     card.innerHTML = `
-      <div class="hexagram-lines" aria-label="六爻卦象">${yaoHtml}</div>
-      <div class="serif" style="font-size:28px;font-weight:600;color:#ffffff;">${esc(h.name)} <span style="font-size:13px;color:var(--cyan);font-family:var(--font-sans);">· ${esc(h.level)}${movingLabel ? ` · ${esc(movingLabel)}` : ''}</span></div>
+      ${dualHexHtml}
       <div class="lot-verdict">${esc(h.verdict)}</div>
       ${directBlock}
       <div class="verdict-note" style="margin-top:14px;">${esc(res.data.ruleNote || '')}</div>
@@ -1339,15 +1423,17 @@ async function runDrawLot() {
       </div>
     `;
     card.querySelector('#lotToBirthBtn').addEventListener('click', () => {
-      state.selectedTopic = state.lotTopic === 'love' ? 'love' : state.lotTopic === 'career' ? 'career' : 'overview';
+      state.selectedTopic = res.data.topic === 'love' ? 'love' : res.data.topic === 'career' ? 'career' : 'overview';
       showView('birth');
     });
     card.querySelector('#lotRedrawBtn').addEventListener('click', () => {
       document.getElementById('lotQuestion').value = '';
       card.classList.add('hidden');
+      document.getElementById('lotQuestion').focus();
     });
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (err) {
+    stage.classList.add('hidden');
     alert(err.message);
   } finally {
     btn.disabled = false;
@@ -1472,13 +1558,28 @@ function renderSynastryResult(s) {
     </div>
 
     <div class="synastry-breakdown">
+      ${s.dimensions ? `
+      <div class="dim-bars">
+        <div class="dim-line"><span>核心磁場</span><div class="el-track"><div class="el-fill" style="width:${s.dimensions.magnetism}%;background:var(--cyan);"></div></div><span class="mono" style="text-align:right;color:#fff;">${s.dimensions.magnetism}</span></div>
+        <div class="dim-line"><span>日常磨合</span><div class="el-track"><div class="el-fill" style="width:${s.dimensions.dailyHarmony}%;background:var(--jade);"></div></div><span class="mono" style="text-align:right;color:#fff;">${s.dimensions.dailyHarmony}</span></div>
+        <div class="dim-line"><span>五行互補</span><div class="el-track"><div class="el-fill" style="width:${s.dimensions.complementarity}%;background:var(--amber);"></div></div><span class="mono" style="text-align:right;color:#fff;">${s.dimensions.complementarity}</span></div>
+        <div class="dim-line"><span>${esc(s.analysis.ziwei?.focusName || '宮位')}協同</span><div class="el-track"><div class="el-fill" style="width:${s.dimensions.palaceSynergy}%;background:#c084fc;"></div></div><span class="mono" style="text-align:right;color:#fff;">${s.dimensions.palaceSynergy}</span></div>
+      </div>` : ''}
       <div class="synastry-item">
         <div class="synastry-item-head">
           <strong style="color:#ffffff;">日主核心磁場</strong>
-          ${toneBadge(s.analysis.dayMaster.delta >= 6 ? 'positive' : s.analysis.dayMaster.delta < 0 ? 'tension' : 'neutral', s.analysis.dayMaster.relation)}
+          ${toneBadge(s.analysis.dayMaster.score >= 80 ? 'positive' : s.analysis.dayMaster.score < 65 ? 'tension' : 'neutral', s.analysis.dayMaster.relation)}
         </div>
         <div>${esc(s.analysis.dayMaster.note)}</div>
       </div>
+      ${s.analysis.ziwei ? `
+      <div class="synastry-item">
+        <div class="synastry-item-head">
+          <strong style="color:#ffffff;">紫微${esc(s.analysis.ziwei.focusName)}互動</strong>
+          ${toneBadge(s.analysis.ziwei.score >= 80 ? 'positive' : s.analysis.ziwei.score < 65 ? 'tension' : 'neutral', s.analysis.ziwei.tag)}
+        </div>
+        <div>${esc(s.analysis.ziwei.note)}</div>
+      </div>` : ''}
       <div class="synastry-item">
         <div class="synastry-item-head">
           <strong style="color:#ffffff;">${esc(s.analysis.dayBranch.label)}</strong>
@@ -1516,7 +1617,7 @@ function renderSynastryResult(s) {
   card.querySelector('#copySynSummaryBtn').addEventListener('click', copySynastrySummary);
   const synLead = document.getElementById('synPreviewLead');
   if (synLead) {
-    synLead.textContent = `已鎖定「${s.personA.label}（${s.personA.dayMaster}日主）× ${s.personB.label}（${s.personB.dayMaster}日主）」${s.score} 分真實盤面，偵測到配偶宮【${s.analysis.dayBranch.type}】與【${s.analysis.dayMaster.relation}】的深層相處死穴——下方雙人實話報告已就緒：`;
+    synLead.textContent = `已鎖定「${s.personA.label}（${s.personA.dayMaster}日主）× ${s.personB.label}（${s.personB.dayMaster}日主）」${s.score} 分真實盤面，偵測到配偶宮【${s.analysis.dayBranch.type}】與【${s.analysis.dayMaster.relation}】的深層相處死穴——輸入解鎖碼即可即時生成雙人實話報告：`;
   }
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -1716,7 +1817,7 @@ function initDeepUnlockBindings() {
         btn.textContent = '核發免費單次解鎖碼中…';
         const res = await api('/api/share/unlock', {
           method: 'POST',
-          body: JSON.stringify({ channel: sharedChannel }),
+          body: JSON.stringify({ channel: sharedChannel, deviceId: state.deviceId }),
         });
 
         codeInput.value = res.code;

@@ -281,8 +281,12 @@ function claimOrderCode({ orderIdOrEmail, lineUserId = '' } = {}) {
   };
 }
 
-function issueShareUnlockCode({ clientIp = '', channel = 'share', dailyCap = 30 } = {}) {
+function issueShareUnlockCode({ clientIp = '', deviceId = '', channel = 'share', dailyCap = 30 } = {}) {
+  const cleanDev = String(deviceId || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
   const ipHash = hashIdentifier(clientIp || 'unknown');
+  // Prefer per-device identity so people on the same office/home Wi-Fi do not collide on the same code,
+  // while also capping per-IP issuance (max 3 distinct devices per IP per 30 days) against multi-browser abuse.
+  const identityKey = cleanDev.length >= 8 ? `dev:${hashIdentifier(cleanDev)}` : `ip:${ipHash}`;
   const ledger = readLedger();
   const now = Date.now();
   const cooldownMs = 30 * 86400 * 1000;
@@ -294,7 +298,7 @@ function issueShareUnlockCode({ clientIp = '', channel = 'share', dailyCap = 30 
     }
   }
 
-  const existing = ledger.shareClaims[ipHash];
+  const existing = ledger.shareClaims[identityKey];
   if (existing && existing.code && ledger.codes[existing.code]) {
     const entry = ledger.codes[existing.code];
     return {
@@ -303,6 +307,15 @@ function issueShareUnlockCode({ clientIp = '', channel = 'share', dailyCap = 30 
       code: entry.code,
       remainingUses: entry.remainingUses,
       expiresAt: entry.expiresAt,
+    };
+  }
+
+  // Secondary anti-abuse guard: at most 3 distinct devices from the exact same IP in 30 days
+  const sameIpClaims = Object.values(ledger.shareClaims || {}).filter((v) => v && v.ipHash === ipHash).length;
+  if (sameIpClaims >= 3) {
+    return {
+      ok: false,
+      error: '此網路環境近 30 天免費分享體驗名額已達上限，請使用單次解鎖碼或改日再試',
     };
   }
 
@@ -330,7 +343,7 @@ function issueShareUnlockCode({ clientIp = '', channel = 'share', dailyCap = 30 
     expiresAt,
     usedAt: [],
   };
-  ledger.shareClaims[ipHash] = { code, createdAt };
+  ledger.shareClaims[identityKey] = { code, ipHash, createdAt };
   ledger.shareDaily[todayKey] = todayCount + 1;
 
   // Keep only recent 14 days of daily counters

@@ -180,7 +180,7 @@ function buildSolarRecord(date, cn, sxt) {
     lunarMonth: Math.abs(l.getMonth()),
     lunarDay: l.getDay(),
     lunarLeap: l.getMonth() < 0,
-    lunarMonthCn: toTrad(l.getMonthInChinese()),
+    lunarMonthCn: toTrad(l.getMonthInChinese()).replace(/^閏/, ''),
     lunarDayCn: toTrad(l.getDayInChinese()),
     jieQi: toTrad(l.getJieQi() || ''),
     clashZodiac: toTrad(l.getDayChongShengXiao()),

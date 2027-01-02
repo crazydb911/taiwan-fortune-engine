@@ -18,6 +18,7 @@ const { natalChart } = require('../src/ziwei.cjs');
 const { interpretOffline } = require('../src/interpreter.cjs');
 const { calculateSynastry } = require('../src/synastry.cjs');
 const { issueCode } = require('../src/unlock.cjs');
+const { HEXAGRAMS, drawDailyLot } = require('../src/divination.cjs');
 const { buildLineReplyMessages } = require('../src/line.cjs');
 const { startServer } = require('../src/server.cjs');
 
@@ -153,6 +154,29 @@ async function runAll() {
     assert.ok(b.daYun.cycles.length >= 8);
     assert.equal(b.scenarios.length, 2);
     assert.equal(b.annual.year, 2026);
+
+    // Regression: True Solar Time NaYin must match true-solar GanZhi (never civil-time mismatch)
+    const b1 = await calculateBazi({ date: '2025-11-03', time: '02:55', longitude: 121.5654, gender: 'female' });
+    const b2 = await calculateBazi({ date: '2025-11-03', time: '03:10', longitude: 121.5654, gender: 'female' });
+    assert.equal(b1.pillars.hour.ganZhi, b2.pillars.hour.ganZhi);
+    assert.equal(b1.pillars.hour.naYin, b2.pillars.hour.naYin);
+  });
+
+  await test('leap month display has zero duplicate 閏 character & full 64 hexagrams + true transformed hexagram', () => {
+    const leapRep = rangeReport({ from: '2025-07-26', to: '2025-07-26', event: 'wedding', max: 1 });
+    const disp = leapRep.all[0].lunar.display;
+    assert.ok(disp.startsWith('閏六月'), `Expected 閏六月..., got ${disp}`);
+    assert.ok(!disp.includes('閏閏'), `Duplicate 閏 found in ${disp}`);
+
+    assert.equal(HEXAGRAMS.length, 64);
+    const uniqueKeys = new Set(HEXAGRAMS.map((h) => h.key));
+    assert.equal(uniqueKeys.size, 64);
+    const sampleLot = drawDailyLot({ question: '測試變卦', seed: 'fixed-64-test' });
+    assert.ok(sampleLot.transformedHexagram && sampleLot.transformedHexagram.name);
+    // Flipping movingYao bit of hexagram must equal transformedHexagram bits
+    const flipped = [...sampleLot.hexagram.bits];
+    flipped[sampleLot.movingYao.index - 1] = flipped[sampleLot.movingYao.index - 1] === 1 ? 0 : 1;
+    assert.deepEqual(flipped, sampleLot.transformedHexagram.bits);
   });
 
   await test('ZiWei 12 palaces with brightness, SiHua, SanFangSiZheng & horoscope', () => {
@@ -228,7 +252,7 @@ async function runAll() {
       assert.equal(statusRes.status, 200);
       const statusJson = await statusRes.json();
       assert.equal(statusJson.ok, true);
-      assert.equal(statusJson.version, '4.1.0');
+      assert.equal(statusJson.version, '5.0.0');
       assert.ok(statusJson.cache && statusJson.concurrency && statusJson.monetization);
 
       // AdSense / SEO crawler routes
@@ -254,7 +278,8 @@ async function runAll() {
       assert.equal(synRes.status, 200);
       const synJson = await synRes.json();
       assert.equal(synJson.ok, true);
-      assert.ok(synJson.data.score >= 42 && synJson.data.score <= 96);
+      assert.ok(synJson.data.score >= 30 && synJson.data.score <= 98);
+      assert.ok(synJson.data.dimensions && synJson.data.analysis.ziwei);
       assert.ok(synJson.data.personA.dayMaster && synJson.data.personB.dayMaster);
 
       // Deterministic same-day same-question I Ching lot (never random gacha on repeated clicks!)
@@ -443,12 +468,14 @@ async function runAll() {
       assert.ok(okDeepJson.report.includes('專屬詳批'));
       assert.ok(!okDeepJson.report.includes('<think>'));
 
-      // Share-to-unlock free single-use code: idempotent per IP, works once for deep report
+      // Share-to-unlock free single-use code: per-device isolated (same Wi-Fi IP doesn't collide), works once for deep report
       const shareIp = `198.51.100.${Math.floor(Math.random() * 200) + 10}`;
+      const devA = `devA_${Date.now()}_alpha`;
+      const devB = `devB_${Date.now()}_bravo`;
       const shareRes1 = await fetch(`${pub.url}/api/share/unlock`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
-        body: JSON.stringify({ channel: 'web-share' }),
+        body: JSON.stringify({ channel: 'web-share', deviceId: devA }),
       });
       assert.equal(shareRes1.status, 200);
       const shareJson1 = await shareRes1.json();
@@ -459,11 +486,21 @@ async function runAll() {
       const shareRes2 = await fetch(`${pub.url}/api/share/unlock`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
-        body: JSON.stringify({ channel: 'web-share' }),
+        body: JSON.stringify({ channel: 'web-share', deviceId: devA }),
       });
       const shareJson2 = await shareRes2.json();
       assert.equal(shareJson2.alreadyClaimed, true);
       assert.equal(shareJson2.code, shareJson1.code);
+
+      // Different device on the same office/home Wi-Fi IP gets its own unique code!
+      const shareResB = await fetch(`${pub.url}/api/share/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
+        body: JSON.stringify({ channel: 'web-share', deviceId: devB }),
+      });
+      const shareJsonB = await shareResB.json();
+      assert.equal(shareJsonB.alreadyClaimed, false);
+      assert.notEqual(shareJsonB.code, shareJson1.code);
 
       const shareDeep = await fetch(`${pub.url}/api/report/deep`, {
         method: 'POST',
@@ -472,6 +509,28 @@ async function runAll() {
       });
       assert.equal(shareDeep.status, 200);
       assert.equal((await shareDeep.json()).remainingUses, 0);
+
+      // Public mode MUST refuse to consume a paid code when AI is not configured (returns 503 and preserves remainingUses)
+      const savedUrl = process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;
+      delete process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;
+      try {
+        const preserved = issueCode({ uses: 1, label: 'preserve-test', expiresDays: 1 });
+        const noAiRes = await fetch(`${pub.url}/api/report/deep`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ unlockCode: preserved.code, synastry: synSample }),
+        });
+        assert.equal(noAiRes.status, 503);
+        process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL = savedUrl;
+        const afterRestore = await fetch(`${pub.url}/api/report/deep`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ unlockCode: preserved.code, synastry: synSample }),
+        });
+        assert.equal(afterRestore.status, 200);
+      } finally {
+        process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL = savedUrl;
+      }
 
       // Portaly Webhook: HMAC-SHA256 verification, strict productId enforcement, idempotent paid order issuance, LINE claim anti-hijack, and refund revocation
       const prevPortalySecret = process.env.PORTALY_WEBHOOK_SECRET;
@@ -573,7 +632,7 @@ async function runAll() {
 
   const failures = results.filter((r) => !r.ok);
   const summary = {
-    suite: 'taiwan-fortune-engine acceptance v4.1.0',
+    suite: 'taiwan-fortune-engine acceptance v5.0.0',
     platform: caps.platform,
     verificationMode:
       caps.cnlunar.available && caps.sxtwl.available

@@ -87,8 +87,9 @@ function computeLiveEphemeris(longitude = 121.5654) {
   const dm = String(Math.floor(absSec / 60)).padStart(2, '0');
   const ds = String(absSec % 60).padStart(2, '0');
 
+  const monthCnClean = toTrad(lunar.getMonthInChinese()).replace(/^閏/, '');
   return {
-    lunarDisplay: `${lunar.getMonth() < 0 ? '閏' : ''}${toTrad(lunar.getMonthInChinese())}月${toTrad(lunar.getDayInChinese())}`,
+    lunarDisplay: `${lunar.getMonth() < 0 ? '閏' : ''}${monthCnClean}月${toTrad(lunar.getDayInChinese())}`,
     pillars: {
       year: lunar.getYearInGanZhiExact(),
       month: lunar.getMonthInGanZhiExact(),
@@ -360,12 +361,15 @@ function verifyPortalySignature(rawBodyBuffer, parsedPayload, signatureHeader, s
 }
 
 function getClientIp(req) {
-  return String(
-    req.headers['cf-connecting-ip'] ||
-      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
-      req.socket?.remoteAddress ||
-      'unknown'
-  );
+  const remote = String(req.socket?.remoteAddress || 'unknown');
+  const isLocalProxy = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (isLocalProxy) {
+    const cf = String(req.headers['cf-connecting-ip'] || '').trim();
+    if (cf) return cf;
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (xff) return xff;
+  }
+  return remote;
 }
 
 function createDailyQuotaTracker({ maxPerIp = 3, maxGlobal = 120 } = {}) {
@@ -417,9 +421,9 @@ function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
 function createAppServer({ publicMode = false } = {}) {
   const isPublic = Boolean(publicMode) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
   const checkApiLimit = createRateLimiter({ windowMs: 60000, maxHits: isPublic ? 50 : 300 });
-  const consumeSmartFollowup = createDailyQuotaTracker({
-    maxPerIp: Number(process.env.SMART_FOLLOWUP_PER_IP || 3),
-    maxGlobal: Number(process.env.SMART_FOLLOWUP_DAILY_CAP || 120),
+  const consumeFreeAiQuota = createDailyQuotaTracker({
+    maxPerIp: Number(process.env.SMART_FOLLOWUP_PER_IP || 5),
+    maxGlobal: Number(process.env.SMART_FOLLOWUP_DAILY_CAP || 150),
   });
 
   return http.createServer(async (req, res) => {
@@ -471,7 +475,7 @@ function createAppServer({ publicMode = false } = {}) {
         sendJson(res, 200, {
           ok: true,
           name: 'taiwan-fortune-engine',
-          version: '4.1.0',
+          version: '5.0.0',
           publicMode: isPublic,
           platform: caps.platform,
           nodeVersion: caps.nodeVersion,
@@ -537,6 +541,7 @@ function createAppServer({ publicMode = false } = {}) {
         const body = await readJsonBody(req, 16 * 1024);
         const result = issueShareUnlockCode({
           clientIp: getClientIp(req),
+          deviceId: String(body.deviceId || req.headers['x-device-id'] || '').slice(0, 64),
           channel: String(body.channel || 'share').slice(0, 20),
         });
         if (!result.ok) {
@@ -553,6 +558,11 @@ function createAppServer({ publicMode = false } = {}) {
           sendJson(res, 400, { ok: false, error: '請先完成星盤排盤或雙人合盤，再使用解鎖碼生成深度詳批' });
           return;
         }
+        // In public mode, refuse to charge/consume paid unlock codes if the dedicated AI engine is unavailable!
+        if (isPublic && !getPremiumLlmConfig().configured) {
+          sendJson(res, 503, { ok: false, error: '專屬 AI 深度詳批引擎目前未上線，本次未扣除您的解鎖碼次數，請稍後再試' });
+          return;
+        }
         // Atomic reserve/consume BEFORE expensive LLM generation to prevent concurrent double-spend
         const reserved = validateAndConsumeCode(body.unlockCode, { consume: true });
         if (!reserved.valid) {
@@ -566,6 +576,7 @@ function createAppServer({ publicMode = false } = {}) {
             synastry: body.synastry || null,
             topic: String(body.topic || 'overview').slice(0, 40),
             userQuestion: String(body.userQuestion || '').slice(0, 300),
+            requireAi: isPublic,
           });
           sendJson(res, 200, {
             ok: true,
@@ -576,7 +587,8 @@ function createAppServer({ publicMode = false } = {}) {
           if (reserved.source === 'ledger') {
             refundCodeUse(body.unlockCode);
           }
-          throw genErr;
+          const code = genErr?.statusCode || 503;
+          sendJson(res, code, { ok: false, error: String(genErr.message || genErr) });
         }
         return;
       }
@@ -636,22 +648,34 @@ function createAppServer({ publicMode = false } = {}) {
         const topic = body.topic || parsed.searchParams.get('topic') || 'overview';
         const question = String(body.question || parsed.searchParams.get('question') || '').trim();
         const seed = body.seed || parsed.searchParams.get('seed') || null;
+        const deviceId = String(body.deviceId || req.headers['x-device-id'] || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
         const ip = getClientIp(req);
-        const clientKey = crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16);
+        const clientKey = deviceId.length >= 8
+          ? `dev-${crypto.createHash('sha256').update(deviceId).digest('hex').slice(0, 16)}`
+          : `ip-${crypto.createHash('sha256').update(ip).digest('hex').slice(0, 16)}`;
         const data = drawDailyLot({ topic, question, seed, clientKey });
 
-        // If user asked a concrete question, let M5 Max directly interpret THIS hexagram for THAT question (cached per day+question!)
+        // Share the unified daily free-AI quota across follow-ups & AI divination (cached hits cost 0 quota!)
         if (question && !seed && getPremiumLlmConfig().configured) {
-          const aiRes = await interpretDivinationWithAi({
-            hexagram: data.hexagram,
-            movingYao: data.movingYao,
-            topic: data.topic,
-            question,
-            lockedDate: data.lockedDate,
-          });
-          if (aiRes && aiRes.reply) {
-            data.directAnswer = aiRes.reply;
-            data.aiInterpreted = true;
+          const quotaKey = deviceId.length >= 8 ? `dev:${deviceId}` : `ip:${ip}`;
+          // Try cache first via interpretDivinationWithAi? Check quota only on uncached or simply reserve quota cleanly:
+          const quota = consumeFreeAiQuota(quotaKey);
+          if (quota.allowed) {
+            const aiRes = await interpretDivinationWithAi({
+              hexagram: data.hexagram,
+              transformedHexagram: data.transformedHexagram,
+              movingYao: data.movingYao,
+              topic: data.topic,
+              question,
+              lockedDate: data.lockedDate,
+            });
+            if (aiRes && aiRes.reply) {
+              data.directAnswer = aiRes.reply;
+              data.aiInterpreted = true;
+              data.remainingFreeAi = quota.remaining;
+            }
+          } else {
+            data.quotaNote = '今日免費 AI 解卦額度已用完，以下提供正統本卦、動爻與變卦象義參考。';
           }
         }
         sendJson(res, 200, { ok: true, data });
@@ -728,7 +752,9 @@ function createAppServer({ publicMode = false } = {}) {
         // Direct smart AI Q&A for specific user follow-up questions (server-controlled M5 Max endpoint, 3 free/IP/day)
         let smartQuotaExhausted = false;
         if (body.smartFollowup && (context.bazi || context.ziwei) && getPremiumLlmConfig().configured) {
-          const quota = consumeSmartFollowup(getClientIp(req));
+          const dev = String(body.deviceId || req.headers['x-device-id'] || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+          const quotaKey = dev.length >= 8 ? `dev:${dev}` : `ip:${getClientIp(req)}`;
+          const quota = consumeFreeAiQuota(quotaKey);
           if (!quota.allowed) {
             smartQuotaExhausted = true;
           } else {
@@ -879,7 +905,7 @@ function startServer({ host = '127.0.0.1', port = 3888, publicMode = false } = {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : port;
       const url = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`;
-      console.log(`Taiwan Fortune Engine Web UI v4.1.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
+      console.log(`Taiwan Fortune Engine Web UI v5.0.0 running at ${url} (bind: ${host}, publicMode: ${isPublic})`);
       console.log(
         isPublic
           ? 'Security mode: PUBLIC hardened (server-side LLM proxy disabled against SSRF, rate limiting active, stateless memory-only).'

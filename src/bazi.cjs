@@ -7,7 +7,7 @@
  * - Optionally cross-verifies Four Pillars against independent sxtwl astronomical engine
  * - Preserves ±uncertaintyMinutes dual-boundary scenario comparison for approximate birth clocks
  */
-const { Solar } = require('lunar-javascript');
+const { Solar, LunarUtil } = require('lunar-javascript');
 const { getRuntimeCapabilities, runPythonScript, getPackageVersion } = require('./config.cjs');
 const { toTrad } = require('./trad.cjs');
 const { parseDate } = require('./holidays.cjs');
@@ -48,12 +48,19 @@ function parseTime(timeStr) {
   return { hour, minute, second };
 }
 
+function ganZhiToNaYin(ganZhi) {
+  if (!ganZhi) return '';
+  const raw = LunarUtil?.NAYIN?.[ganZhi] || '';
+  return raw ? toTrad(raw) : '';
+}
+
 function sixTailSupplemental(date, timeObj) {
   const [year, month, day] = date.split('-').map(Number);
   const lunar = Solar.fromYmdHms(year, month, day, timeObj.hour, timeObj.minute, timeObj.second).getLunar();
   const ec = lunar.getEightChar();
+  const monthCnClean = toTrad(lunar.getMonthInChinese()).replace(/^閏/, '');
   return {
-    lunarDate: `${lunar.getMonth() < 0 ? '閏' : ''}${toTrad(lunar.getMonthInChinese())}月${toTrad(lunar.getDayInChinese())}`,
+    lunarDate: `${lunar.getMonth() < 0 ? '閏' : ''}${monthCnClean}月${toTrad(lunar.getDayInChinese())}`,
     zodiac: toTrad(lunar.getYearShengXiaoExact()),
     pillars: {
       year: lunar.getYearInGanZhiExact(),
@@ -121,7 +128,7 @@ async function calculateBazi({
               branch: p.ganZhi ? p.ganZhi[1] : '',
               tenGod: toTrad(p.tenGod || (k === 'day' ? '日主' : '')),
               hiddenStems: (p.branch?.hiddenStems || []).map((v) => v.character),
-              naYin: sixSup.naYin[k],
+              naYin: ganZhiToNaYin(p.ganZhi) || sixSup.naYin[k],
             }
           : null,
       ];

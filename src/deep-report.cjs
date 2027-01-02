@@ -10,11 +10,13 @@ const { Semaphore } = require('./cache.cjs');
 const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 const { normalizeProseTrad } = require('./trad.cjs');
 
+const GLOBAL_AI_GATE = new Semaphore(2, 16);
 const PREMIUM_AI_GATE = new Semaphore(1, 6);
-const FOLLOWUP_AI_GATE = new Semaphore(2, 12);
 const DIVINATION_AI_CACHE = new Map();
 
-async function interpretDivinationWithAi({ hexagram, movingYao, topic, question, lockedDate }) {
+const STRICT_ZH_TW_RULE = '一律使用自然道地的台灣繁體中文，嚴禁夾雜任何英文單字（例如 impulsively、overwork、strongest 等）或簡體字，禁止輸出思考過程。';
+
+async function interpretDivinationWithAi({ hexagram, transformedHexagram, movingYao, topic, question, lockedDate }) {
   const q = String(question || '').trim().slice(0, 120);
   if (!q) return null;
   const normQ = q.toLowerCase().replace(/[\s？?！!。，,、；;：「」『』（）()]+/g, '');
@@ -25,23 +27,27 @@ async function interpretDivinationWithAi({ hexagram, movingYao, topic, question,
   const cfg = getPremiumLlmConfig();
   if (!cfg.configured) return null;
 
-  const release = await FOLLOWUP_AI_GATE.acquire();
+  const releaseGlobal = await GLOBAL_AI_GATE.acquire();
   try {
     if (DIVINATION_AI_CACHE.has(cacheKey)) {
       return { cached: true, reply: DIVINATION_AI_CACHE.get(cacheKey) };
     }
+    const transText = transformedHexagram
+      ? `變卦（未來走向）：${transformedHexagram.name}（${transformedHexagram.level}）— ${transformedHexagram.verdict}`
+      : '';
     const systemPrompt = [
-      '你是台灣講真話、精準俐落的易經解卦老師，一律使用繁體中文（台灣口語），禁止輸出思考過程。',
-      `本卦：${hexagram.name}（${hexagram.level}）｜${movingYao?.label || '初爻動'}｜卦旨：${hexagram.verdict}`,
-      `所問面向：${topic}`,
-      '規則：1) 第一句就直接正面回答使用者問的那件事（會不會/有機會嗎/該怎麼選），絕不可迴避問題或只抄通用卦辭。2) 簡要扣合本卦與動爻說明關鍵轉折點。3) 140-200字內收尾，給 1 個今天可做的小行動。',
+      `你是台灣講真話、精準俐落的易經解卦老師。${STRICT_ZH_TW_RULE}`,
+      `本卦（現況）：${hexagram.name}（${hexagram.level}）— ${hexagram.verdict}（${hexagram.summary}）`,
+      `動爻（關鍵轉折）：${movingYao?.label || '初爻動'}（${movingYao?.positionNote || ''}）`,
+      transText,
+      '規則：1) 第一句就直接正面回答使用者問的那件事（會不會／有機會嗎／該怎麼選），絕不可迴避問題。2) 精準結合本卦、動爻與變卦走向說明關鍵原因（絕不杜撰未提供的古文爻辭）。3) 全篇 150–210 字，結尾給 1 個具體可行的小行動。',
     ].join('\n');
 
     const headers = { 'Content-Type': 'application/json' };
     if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const timer = setTimeout(() => controller.abort(), 35000);
     try {
       const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -53,8 +59,8 @@ async function interpretDivinationWithAi({ hexagram, movingYao, topic, question,
             { role: 'system', content: systemPrompt },
             { role: 'user', content: `/no_think\n我心中想問：${q}` },
           ],
-          temperature: 0.45,
-          max_tokens: 360,
+          temperature: 0.42,
+          max_tokens: 380,
           chat_template_kwargs: { enable_thinking: false },
           stream: false,
         }),
@@ -76,7 +82,7 @@ async function interpretDivinationWithAi({ hexagram, movingYao, topic, question,
   } catch {
     return null;
   } finally {
-    release();
+    releaseGlobal();
   }
 }
 
@@ -117,13 +123,13 @@ async function generateSmartFollowup({ question, bazi = null, ziwei = null }) {
   const q = String(question || '').trim().slice(0, 300);
   if (!q) return null;
 
-  const release = await FOLLOWUP_AI_GATE.acquire();
+  const releaseGlobal = await GLOBAL_AI_GATE.acquire();
   try {
     const brief = buildCompactChartBrief({ bazi, ziwei });
     const systemPrompt = [
-      '你是台灣講真話、精準俐落的資深命理顧問，一律使用繁體中文（台灣用語），禁止輸出思考過程。',
+      `你是台灣講真話、精準俐落的資深命理顧問。${STRICT_ZH_TW_RULE}`,
       brief,
-      '規則：1) 第一句就直球正面回答使用者的具體問題（有機會/偏保守/適不適合），嚴禁背星曜字典。2) 只抓盤面最相關的 1-2 個真實宮位/流年作根據，絕不杜撰。3) 200-280字內收尾，附 1-2 句具體建議。',
+      '規則：1) 第一句就直球正面回答使用者的具體問題（有機會／偏保守／適不適合），嚴禁背星曜字典。2) 只抓盤面最相關的 1-2 個真實宮位或流年作根據，絕不杜撰。3) 200-280字內收尾，附 1-2 句具體建議。',
     ].join('\n');
 
     const headers = { 'Content-Type': 'application/json' };
@@ -165,7 +171,7 @@ async function generateSmartFollowup({ question, bazi = null, ziwei = null }) {
   } catch {
     return null;
   } finally {
-    release();
+    releaseGlobal();
   }
 }
 
@@ -220,9 +226,14 @@ function buildOfflineExpandedReport({ bazi, ziwei, synastry, topic }) {
   return [`## 完整八字＋紫微綜合詳批報告（焦點：${topic || '全盤'}）`, ...blocks].join('\n\n');
 }
 
-async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, topic = 'overview', userQuestion = '' }) {
+async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, topic = 'overview', userQuestion = '', requireAi = false }) {
   const cfg = getPremiumLlmConfig();
   if (!cfg.configured) {
+    if (requireAi) {
+      const err = new Error('專屬 AI 深度詳批引擎目前維護中，本次未扣除您的解鎖碼次數，請稍後再試');
+      err.statusCode = 503;
+      throw err;
+    }
     return {
       engine: 'offline-comprehensive',
       model: null,
@@ -230,22 +241,23 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
     };
   }
 
-  const release = await PREMIUM_AI_GATE.acquire();
+  const releaseGlobal = await GLOBAL_AI_GATE.acquire();
+  const releasePremium = await PREMIUM_AI_GATE.acquire();
   try {
     let systemPrompt;
     let userPrompt;
 
     if (synastry) {
       systemPrompt = [
-        '你是一位講真話、細膩且具現代心理洞察力的台灣資深命理顧問（精通八字合盤與紫微斗數）。',
-        '一律使用道地繁體中文（台灣用語），嚴格依據下方已驗證的雙人合盤數據撰寫深度報告，絕不編造不存在的干支或星曜，也絕不講空洞討好話。',
+        `你是一位講真話、細膩且具現代心理洞察力的台灣資深命理顧問（精通八字合盤與紫微斗數）。${STRICT_ZH_TW_RULE}`,
+        '嚴格依據下方已驗證的雙人合盤數據撰寫深度報告，絕不編造不存在的干支或星曜，也絕不講空洞討好話。',
         '',
         '【雙人合盤已驗證數據】',
         JSON.stringify(synastry, null, 2),
       ].join('\n');
       userPrompt = `請針對這組「${synastry.relationLabel}」雙人命盤撰寫一份結構清晰、約 1000–1400 字的深度契合詳批報告，包含：1. 兩人真實磁場與核心盲點 2. 感情／合作分工建議 3. 最容易爆發爭執的雷區與化解法 4. 給兩人的三個具體相處行動。${userQuestion ? `（使用者補充提問：${userQuestion}）` : ''}`;
     } else {
-      systemPrompt = buildLlmSystemPrompt({ bazi, ziwei });
+      systemPrompt = `${buildLlmSystemPrompt({ bazi, ziwei })}\n\n${STRICT_ZH_TW_RULE}`;
       userPrompt = [
         `請依據我的真實八字四柱、大運與紫微十二宮數據，撰寫一份約 1200–1600 字的「專屬深度星曆詳批報告」，重點聚焦【${topic}】，並完整涵蓋以下五個章節：`,
         '### 一、本命核心格局與真實盲點（不討好、一針見血）',
@@ -301,8 +313,9 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
       clearTimeout(timer);
     }
   } finally {
-    release();
+    releasePremium();
+    releaseGlobal();
   }
 }
 
-module.exports = { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getPremiumLlmConfig, PREMIUM_AI_GATE, FOLLOWUP_AI_GATE };
+module.exports = { generateDeepReport, generateSmartFollowup, interpretDivinationWithAi, getPremiumLlmConfig, GLOBAL_AI_GATE, PREMIUM_AI_GATE };
