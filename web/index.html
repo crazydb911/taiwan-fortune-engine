@@ -6,24 +6,24 @@
   <meta name="theme-color" content="#06070a" />
   <meta name="description" content="歲時星曆：依台灣出生地精準校對八字與紫微命盤，提供感情、財運、健康、雙人合盤、免時辰起卦與台灣民俗擇日。" />
   <title>歲時星曆 · 台灣精準八字紫微與擇日</title>
-  <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png?v=4.2.1" />
-  <link rel="apple-touch-icon" sizes="192x192" href="/favicon.png?v=4.2.1" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png?v=5.1.0" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/favicon.png?v=5.1.0" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="歲時星曆" />
   <meta property="og:title" content="歲時星曆 · 台灣精準八字紫微與雙人合盤" />
   <meta property="og:description" content="不把命盤排錯的台灣線上命理：感情、財運、事業、健康、雙人契合合盤、免時辰起卦與民俗擇日。" />
   <meta property="og:url" content="https://fortune.sunchiang.eu.cc/" />
-  <meta property="og:image" content="https://fortune.sunchiang.eu.cc/og-image.jpg?v=4.2.1" />
+  <meta property="og:image" content="https://fortune.sunchiang.eu.cc/og-image.jpg?v=5.1.0" />
   <meta property="og:image:width" content="800" />
   <meta property="og:image:height" content="800" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="歲時星曆 · 台灣精準八字紫微與雙人合盤" />
   <meta name="twitter:description" content="台灣精準八字、紫微十二宮、雙人契合合盤、免時辰起卦與民俗擇日。" />
-  <meta name="twitter:image" content="https://fortune.sunchiang.eu.cc/og-image.jpg?v=4.2.1" />
+  <meta name="twitter:image" content="https://fortune.sunchiang.eu.cc/og-image.jpg?v=5.1.0" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5.0.0" />
+  <link rel="stylesheet" href="/styles.css?v=5.1.0" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -423,18 +423,14 @@
         </div>
 
         <!-- 真實三枚銅錢六爻擲卦儀式動畫舞台 -->
-        <div class="cast-stage hidden" id="lotCastStage" aria-live="polite">
+        <div class="cast-stage hidden" id="lotCastStage">
           <div class="cast-head">
-            <span class="cast-badge" id="castStepBadge">第 1 擲 · 初爻感應中</span>
-            <span class="quiet-note" style="margin:0;">六十四卦本卦・動爻・變卦演算</span>
+            <span id="castStepBadge" role="status" aria-atomic="true">感應天象中</span>
+            <span id="castCount" aria-label="已定爻數">00 / 06</span>
           </div>
-          <div class="coins-row" id="castCoins">
-            <div class="coin-disc"><span class="coin-hole"></span></div>
-            <div class="coin-disc"><span class="coin-hole"></span></div>
-            <div class="coin-disc"><span class="coin-hole"></span></div>
-          </div>
-          <div class="cast-live-lines" id="castLiveLines"></div>
-          <div class="cast-sub" id="castSubText">三枚銅錢落定中，正在感應本卦六爻…</div>
+          <canvas id="castCanvas" aria-hidden="true"></canvas>
+          <ol class="cast-live-lines" id="castLiveLines" aria-label="六爻進度"></ol>
+          <div class="cast-sub" id="castSubText">自初爻起，逐爻定象</div>
         </div>
 
         <article class="verdict-sheet hidden" id="lotResultCard" style="margin-top:20px;"></article>
@@ -601,6 +597,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=5.0.2"></script>
+  <script src="/app.js?v=5.1.0"></script>
 </body>
 </html>

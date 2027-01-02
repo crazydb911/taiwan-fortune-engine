@@ -354,6 +354,7 @@ async function api(url, opts = {}) {
 }
 
 function showView(viewId) {
+  if (viewId !== 'divination') activeCast?.abort();
   pulseCosmos(0.9);
   document.querySelectorAll('.view').forEach((el) => {
     el.classList.toggle('active', el.id === `view-${viewId}`);
@@ -1294,6 +1295,224 @@ async function toggleAlmanacHours(btn) {
 
 /* ==================== Kinetic Hexagram Divination ==================== */
 
+let activeCast;
+
+function castLines(bits, moving) {
+  if (!Array.isArray(bits) || bits.length !== 6 || bits.some(b => b !== 0 && b !== 1)
+      || !Number.isInteger(moving) || moving < 1 || moving > 6) {
+    throw new Error('卦象資料不完整，請重新起卦。');
+  }
+  return bits.map((bit, i) => {
+    const changes = moving === i + 1;
+    // Each coin contributes two points, plus one for the inscribed side.
+    const points = changes ? (bit ? 9 : 6) : (bit ? 7 : 8);
+    const faces = [0, 1, 2].map(j => Number((j + i) % 3 < points - 6));
+    const name = (changes ? '老' : '少') + (bit ? '陽' : '陰');
+    return { faces, bit, changes, name, points };
+  });
+}
+
+function createCastPainter(canvas) {
+  const ctx = canvas.getContext('2d');
+  const tau = Math.PI * 2;
+  const gold = '#e4c080';
+  const circle = (c, r, color, width = 0, x = 0, y = 0) => {
+    c.beginPath();
+    c.arc(x, y, r, 0, tau);
+    if (width) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.stroke();
+    } else {
+      c.fillStyle = color;
+      c.fill();
+    }
+  };
+  // Cache engraving and light gradients at twice the design resolution.
+  function layer(size, paint) {
+    const image = document.createElement('canvas');
+    image.width = image.height = size * 2;
+    const c = image.getContext('2d');
+    c.translate(size, size);
+    c.scale(2, 2);
+    paint(c);
+    return () => ctx.drawImage(image, -size / 2, -size / 2, size, size);
+  }
+  const dial = layer(340, c => {
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, 161);
+    ['#725b39', '#23262a', '#0b1019', '#19191b', '#080a0f'].forEach((v, i) => glow.addColorStop(i / 4, v));
+    circle(c, 161, glow);
+    [31, 40, 101, 105, 134, 137, 157, 160].forEach((r, i) =>
+      circle(c, r, i % 2 ? '#a38654' : '#695538', i % 2 ? 0.9 : 0.6));
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = '19px "Segoe UI Symbol", serif';
+    c.shadowColor = '#f4b85399';
+    c.shadowBlur = 12;
+    for (const symbol of '☰☱☲☳☴☵☶☷') {
+      c.fillStyle = gold;
+      c.fillText(symbol, 0, -119);
+      c.rotate(tau / 16);
+      circle(c, 1.6, gold, 0, 0, -120);
+      c.rotate(tau / 16);
+    }
+    circle(c, 24, '#12151b');
+    c.beginPath();
+    c.arc(0, 0, 24, -Math.PI / 2, Math.PI / 2);
+    c.arc(0, 12, 12, Math.PI / 2, -Math.PI / 2);
+    c.arc(0, -12, 12, Math.PI / 2, -Math.PI / 2, true);
+    c.fillStyle = '#c8a66e';
+    c.fill();
+    circle(c, 3, '#12151b', 0, 0, -12);
+    circle(c, 3, gold, 0, 0, 12);
+  });
+  const ring = layer(340, c => {
+    for (let i = 0; i < 180; i++) {
+      const major = i % 15 === 0;
+      c.fillStyle = major ? '#ffe4ac' : '#c8a56899';
+      c.fillRect(-0.5, -154, major ? 1.5 : 0.8, major ? 13 : i % 5 ? 4 : 8);
+      if (major) circle(c, 1.7, gold, 0, 0, -160);
+      c.rotate(tau / 180);
+    }
+  });
+  const coins = [0, 1].map(face => layer(68, c => {
+    const metal = c.createLinearGradient(-21, -26, 23, 28);
+    const colors = face ? ['#fff1b5','#b47734','#ebba67','#815021','#ffd58b']
+      : ['#b3ae80','#28514d','#486b61','#10292b','#94794a'];
+    colors.forEach((v, i) => metal.addColorStop(i / 4, v));
+    circle(c, 32, metal);
+    c.save();
+    c.clip();
+    for (let i = -31; i < 32; i++) {
+      c.fillStyle = i % 3 ? '#fff5ce17' : '#180d0726';
+      c.fillRect(-32, i, 64, 0.4);
+    }
+    c.restore();
+    const ink = face ? '#49280f' : '#e0bc7e';
+    circle(c, 31, '#ffdb92', 1.4);
+    circle(c, 28, '#402a17', 1.6);
+    circle(c, 26.5, '#ffe0a4aa', 0.7);
+    circle(c, 12, ink, 0.9);
+    c.strokeStyle = ink;
+    c.lineWidth = 1.5;
+    c.strokeRect(-8, -8, 16, 16);
+    c.clearRect(-7, -7, 14, 14);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = 'bold 12px "PMingLiU", serif';
+    c.fillStyle = ink;
+    if (face) {
+      ['乾','坤','通','寶'].forEach((v, i) => c.fillText(v, [0,0,19,-19][i], [-19,19,0,0][i]));
+    } else {
+      for (let i = 0; i < 2; i++) {
+        c.beginPath();
+        c.moveTo(-22, -5);
+        c.bezierCurveTo(-9, -28, 10, -26, 19, -10);
+        c.bezierCurveTo(24, 2, 11, 5, 14, -5);
+        c.moveTo(-16, -6);
+        c.quadraticCurveTo(-4, -22, 10, -13);
+        c.stroke();
+        c.rotate(Math.PI);
+      }
+    }
+  }));
+  const shadow = layer(100, c => {
+    const g = c.createRadialGradient(0, 0, 22, 0, 0, 49);
+    g.addColorStop(0, '#000c');
+    g.addColorStop(1, '#0000');
+    circle(c, 49, g);
+  });
+  const halos = ['114,207,255', '255,209,107'].map(rgb => layer(126, c => {
+    const glow = c.createRadialGradient(0, 0, 28, 0, 0, 62);
+    glow.addColorStop(0, 'rgba(' + rgb + ',0.85)');
+    glow.addColorStop(1, 'rgba(' + rgb + ',0)');
+    circle(c, 62, glow);
+  }));
+  function impact(age, moving) {
+    if (age < 0 || age >= 1) return;
+    ctx.save();
+    ctx.globalAlpha = (1 - age) * (moving ? 1 : 0.65);
+    const color = moving ? '#ffd16b' : '#72cfff';
+    halos[Number(moving)]();
+    circle(ctx, 30 + 32 * age, color, 1.5);
+    for (let k = 0; k < (moving ? 22 : 11); k++) {
+      const a = k * 2.4;
+      const r = 32 + (18 + k % 6 * 5) * age;
+      circle(ctx, 1.1, gold, 0, Math.cos(a) * r, Math.sin(a) * r + 12 * age * age);
+    }
+    ctx.restore();
+  }
+  return (time, lines, index, elapsed, still) => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(canvas.clientWidth * dpr);
+    const h = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (!w || !h) return;
+    const scale = Math.min(w, h) / 340;
+    ctx.setTransform(scale, 0, 0, scale, w / 2, h / 2);
+    ctx.clearRect(-w / (2 * scale), -h / (2 * scale), w / scale, h / scale);
+    dial();
+    ctx.save();
+    ctx.rotate(-time * 0.00016);
+    ring();
+    ctx.restore();
+    const line = lines?.[index];
+    for (let j = 0; j < 3; j++) {
+      const a = tau * j / 3 - Math.PI / 2;
+      const start = lines?.[index - 1]?.faces[j] ?? (j === 1 ? 0 : 1);
+      const end = line?.faces[j] ?? start;
+      const flight = 268 + j * 10;
+      const t = Math.min(1, elapsed / flight);
+      const after = elapsed - flight;
+      // Constant gravity. Restitution 0.26 scales airtime and squares into height.
+      const bounce = Math.max(0, Math.min(1, after / (flight * 0.26)));
+      const arc = 4 * t * (1 - t);
+      const rebound = 4 * bounce * (1 - bounce);
+      const hover = still ? 0 : 7 + 3 * Math.sin(time / 310 + j);
+      const lift = index === 0 ? hover * (1 - t) : 0;
+      const z = line ? lift + (j ? 63 : 34) * (arc + rebound * 0.26 ** 2) : hover;
+      const angle = line ? Math.PI * (2 + (start !== end ? 1 : 0)) * t + rebound * 0.22 : hover * 0.035;
+      const tilt = Math.cos(angle);
+      const side = tilt < 0 ? 1 - start : start;
+      ctx.save();
+      ctx.translate(65 * Math.cos(a), 65 * Math.sin(a));
+      ctx.save();
+      ctx.globalAlpha = 1 - z / 85;
+      ctx.translate(2, 5 + z * 0.1);
+      ctx.scale(1 + z / 125, 0.86 + z / 140);
+      shadow();
+      ctx.restore();
+      if (line && !still) impact(after / 190, line.changes);
+      ctx.translate(arc * (j === 1 ? 14 : -12), -z);
+      ctx.scale(1 + z / 225, 1 + z / 225);
+      // Rotate the flip axis in the XY plane, then project the tilted disc.
+      const axis = a + (line ? arc * 0.6 : time / 850);
+      const spin = -axis + (line ? arc * (j - 1) : hover * 0.025);
+      ctx.rotate(axis);
+      const depth = 2 + 5 * Math.abs(Math.sin(angle));
+      for (let k = depth; k > 0; k -= 1) {
+        ctx.save();
+        ctx.translate(0, k);
+        ctx.scale(1, Math.max(0.025, Math.abs(tilt)));
+        ctx.rotate(spin);
+        ctx.beginPath();
+        ctx.arc(0, 0, 32, 0, tau);
+        ctx.rect(-7, -7, 14, 14);
+        ctx.fillStyle = k < 2 ? '#ba8447' : '#643e22';
+        ctx.fill('evenodd');
+        ctx.restore();
+      }
+      ctx.scale(1, Math.abs(tilt));
+      ctx.rotate(spin);
+      coins[side]();
+      ctx.restore();
+    }
+  };
+}
+
 async function runDrawLot() {
   const btn = document.getElementById('drawLotBtn');
   const qText = document.getElementById('lotQuestion').value.trim();
@@ -1302,67 +1521,86 @@ async function runDrawLot() {
   const badge = document.getElementById('castStepBadge');
   const sub = document.getElementById('castSubText');
   const liveLines = document.getElementById('castLiveLines');
-  const coins = [...document.querySelectorAll('#castCoins .coin-disc')];
-
-  btn.disabled = true;
-  btn.textContent = '銅錢起卦中…';
-  card.classList.add('hidden');
-  stage.classList.remove('hidden');
-  liveLines.innerHTML = '';
-  coins.forEach((c) => { c.classList.remove('yin'); c.classList.add('flipping'); });
-  pulseCosmos(2.2);
-  stage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
-  const yaoTitles = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
-  let stepIdx = 0;
-  let apiDone = false;
-  let apiRes = null;
-  let apiErr = null;
-
-  const fetchPromise = api('/api/divination/draw', {
-    method: 'POST',
-    body: JSON.stringify({
-      topic: 'overview',
-      question: qText,
-      deviceId: state.deviceId,
-    }),
-  })
-    .then((r) => { apiRes = r; apiDone = true; })
-    .catch((e) => { apiErr = e; apiDone = true; });
-
-  // Spin bronze coins continuously while fetching the real hexagram + AI interpretation,
-  // then render the EXACT real 6 lines (初爻→上爻) in sync with the true drawn hexagram!
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  badge.textContent = '三枚銅錢感應翻轉中…';
-  sub.textContent = qText ? '正在依所問定卦並推演本卦、動爻與變卦…' : '正在感應本卦六爻…';
-  await Promise.all([fetchPromise, sleep(750)]);
-
+  const count = document.getElementById('castCount');
+  activeCast?.abort();
+  const controller = new AbortController();
+  activeCast = controller;
+  const { signal } = controller;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let frame, timer, observer;
+  const cancel = () => controller.abort();
+  window.addEventListener('pagehide', cancel, { once: true });
   try {
-    if (apiErr) throw apiErr;
-    const res = apiRes;
-    const realBits = res.data.hexagram?.bits || [1, 0, 1, 0, 1, 1];
-    const realMoving = res.data.movingYao?.index || 0;
-
-    // Reveal the 6 TRUE hexagram lines sequentially (100% faithful to the final hexagram!)
-    for (let i = 0; i < 6; i++) {
-      stepIdx = i + 1;
-      const bit = realBits[i];
-      const isMoving = realMoving === stepIdx;
-      badge.textContent = `第 ${stepIdx} 擲 · ${yaoTitles[i]}（${bit === 1 ? '陽爻' : '陰爻'}${isMoving ? '・動' : ''}）`;
-      sub.textContent = i < 5 ? '銅錢落定顯像中…' : '六爻皆定，展開本卦與變卦解讀！';
-      coins.forEach((c, ci) => {
-        c.classList.remove('flipping');
-        c.classList.toggle('yin', bit === 0 ? ci < 2 : ci === 0);
-      });
-      const row = document.createElement('div');
-      row.className = 'yao-row';
-      const cls = isMoving ? 'yao-bar moving' : 'yao-bar';
-      row.innerHTML = bit === 1 ? `<span class="${cls}"></span>` : `<span class="${cls}"></span><span class="${cls}"></span>`;
-      liveLines.appendChild(row);
-      await sleep(210);
-      if (i < 5) coins.forEach((c) => c.classList.add('flipping'));
-    }
-    await sleep(260);
+    btn.disabled = true;
+    btn.textContent = '銅錢起卦中…';
+    card.classList.add('hidden');
+    stage.classList.remove('hidden');
+    badge.textContent = '感應天象中…';
+    count.textContent = '00 / 06';
+    sub.textContent = '自初爻起，逐爻定象';
+    const rows = [...'初二三四五上'].map(title => {
+      const row = document.createElement('li');
+      row.textContent = title;
+      return row;
+    });
+    liveLines.replaceChildren(...rows);
+    if (!reduced) pulseCosmos(2.2);
+    stage.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'nearest' });
+    const paint = createCastPainter(document.getElementById('castCanvas'));
+    const res = await new Promise((resolve, reject) => {
+      let result, lines, started, settled = 0;
+      const origin = performance.now();
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      function settle(i) {
+        const { bit, changes, name, points } = lines[i];
+        const label = rows[i].textContent + '爻';
+        rows[i].className = 'settled' + (changes ? ' moving' : '') + (bit ? '' : ' yin');
+        rows[i].setAttribute('aria-label', label + name + (changes ? '動' : ''));
+        badge.textContent = label + '定象 · ' + name + (changes ? '（動）' : '');
+        count.textContent = '0' + (i + 1) + ' / 06';
+        sub.textContent = i === 5 ? '六爻定象，展開本卦與變卦解讀'
+          : label + ' · ' + points + ' 點' + (changes ? '，此爻為動爻' : '') + '，續擲' + rows[i + 1].textContent + '爻';
+      }
+      function tick(now) {
+        if (signal.aborted) return;
+        try {
+          const ms = lines ? Math.max(0, now - started) : 0;
+          const index = Math.min(5, Math.floor(ms / 450));
+          const elapsed = ms - index * 450;
+          paint(now - origin, lines, index, elapsed, false);
+          if (lines) {
+            while (settled < 6 && ms >= settled * 450 + 365) settle(settled++);
+            if (settled === index) rows[index].classList.add('current');
+            if (ms >= 3000) return resolve(result);
+          }
+          frame = requestAnimationFrame(tick);
+        } catch (error) {
+          reject(error);
+        }
+      }
+      if (reduced) {
+        observer = new ResizeObserver(() => paint(0, lines, 5, 450, true));
+        observer.observe(stage);
+        paint(0, null, 0, 0, true);
+      } else {
+        frame = requestAnimationFrame(tick);
+      }
+      api('/api/divination/draw', {
+        method: 'POST', signal,
+        body: JSON.stringify({ topic: 'overview', question: qText, deviceId: state.deviceId }),
+      }).then(response => {
+        if (signal.aborted) return;
+        result = response;
+        lines = castLines(result.data.hexagram?.bits, result.data.movingYao?.index);
+        started = performance.now();
+        if (reduced) {
+          lines.forEach((_, i) => settle(i));
+          paint(0, lines, 5, 450, true);
+          timer = setTimeout(() => resolve(result), 280);
+        }
+      }).catch(reject);
+    });
+    if (signal.aborted) return;
     state.lastLot = res.data;
     const h = res.data.hexagram;
     const t = res.data.transformedHexagram || null;
@@ -1443,13 +1681,21 @@ async function runDrawLot() {
       card.classList.add('hidden');
       document.getElementById('lotQuestion').focus();
     });
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    card.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'nearest' });
   } catch (err) {
-    stage.classList.add('hidden');
-    alert(err.message);
+    if (!signal.aborted) alert(err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = '啟動六爻起卦';
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    observer?.disconnect();
+    window.removeEventListener('pagehide', cancel);
+    controller.abort();
+    if (activeCast === controller) {
+      activeCast = null;
+      stage.classList.add('hidden');
+      btn.disabled = false;
+      btn.textContent = '啟動六爻起卦';
+    }
   }
 }
 
