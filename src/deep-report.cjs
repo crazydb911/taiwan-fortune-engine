@@ -8,11 +8,43 @@
  */
 const { Semaphore } = require('./cache.cjs');
 const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
+const { normalizeProseTrad } = require('./trad.cjs');
 
 const PREMIUM_AI_GATE = new Semaphore(1, 6);
 const FOLLOWUP_AI_GATE = new Semaphore(2, 12);
 
-async function generateSmartFollowup({ question, bazi = null, ziwei = null, almanac = null }) {
+function buildCompactChartBrief({ bazi = null, ziwei = null }) {
+  const parts = [];
+  if (bazi) {
+    const p = bazi.pillars || {};
+    const curDaYun = bazi.daYun?.cycles?.find((c) => c.isCurrent);
+    const els = Object.entries(bazi.elements || {})
+      .map(([k, v]) => `${k}:${Math.round(Number(v) || 0)}%`)
+      .join(' ');
+    parts.push(
+      `【八字】日主:${bazi.dayMaster} 四柱:${p.year?.ganZhi}/${p.month?.ganZhi}/${p.day?.ganZhi}/${p.hour?.ganZhi} 五行(${els}) ` +
+        `當前大運:${curDaYun ? `${curDaYun.ganZhi}(${curDaYun.startAge}-${curDaYun.endAge}歲)` : '無'} ` +
+        `流年:${bazi.annual?.year || ''} ${bazi.annual?.ganZhi || ''}`
+    );
+  }
+  if (ziwei?.chart) {
+    const keep = new Set(['命宮', '夫妻', '官祿', '財帛', '遷移', '疾厄', '福德']);
+    const palSummary = (ziwei.chart.palaces || [])
+      .filter((x) => keep.has(x.name))
+      .map((x) => {
+        const stars = (x.majorStars || []).map((s) => `${s.name}${s.brightness ? `(${s.brightness})` : ''}${s.mutagen ? `[化${s.mutagen}]` : ''}`).join('、') || '空宮';
+        return `${x.name}${x.isBodyPalace ? '(身)' : ''}:${stars}`;
+      })
+      .join(' | ');
+    const muts = (ziwei.chart.natalMutagens || []).map((m) => `${m.star}化${m.mutagen}@${m.palace}`).join('、');
+    const yr = ziwei.horoscope?.yearly;
+    const yrTxt = yr ? ` 流年(${yr.heavenlyStem || ''}${yr.earthlyBranch || ''})四化:${(yr.mutagen || []).join('、')}` : '';
+    parts.push(`【紫微】${ziwei.chart.fiveElementsClass} | ${palSummary} | 生年四化:${muts}${yrTxt}`);
+  }
+  return parts.join('\n');
+}
+
+async function generateSmartFollowup({ question, bazi = null, ziwei = null }) {
   const cfg = getPremiumLlmConfig();
   if (!cfg.configured) return null;
   const q = String(question || '').trim().slice(0, 300);
@@ -20,21 +52,18 @@ async function generateSmartFollowup({ question, bazi = null, ziwei = null, alma
 
   const release = await FOLLOWUP_AI_GATE.acquire();
   try {
-    const baseSystem = buildLlmSystemPrompt({ bazi, ziwei, almanac });
+    const brief = buildCompactChartBrief({ bazi, ziwei });
     const systemPrompt = [
-      baseSystem,
-      '',
-      '【即時直球問答規則（務必嚴格遵守）】',
-      '1. 第一句就必須「直接正面回答使用者的具體問題」（例如有機會/偏保守/適不適合/該注意什麼），嚴禁一上來就背星曜名詞定義或貼制式標題！',
-      '2. 僅引用上方真實盤面中與問題最直接相關的 1–2 個依據（例如問出國/日本/外派→必看遷移宮與官祿宮及流年；問換工作→官祿宮與大運流年；問感情對象→夫妻宮、福德宮與生年四化；問投資財務→財帛宮與田宅宮），不可杜撰任何不存在的星曜或干支。',
-      '3. 全篇控制在 220–320 字繁體中文（台灣口語自然、講真話不討好），分成：直球結論（1–2 句）→ 盤面關鍵依據（2 點）→ 具體行動建議（1–2 句）。',
+      '你是台灣講真話、精準俐落的資深命理顧問，一律使用繁體中文（台灣用語），禁止輸出思考過程。',
+      brief,
+      '規則：1) 第一句就直球正面回答使用者的具體問題（有機會/偏保守/適不適合），嚴禁背星曜字典。2) 只抓盤面最相關的 1-2 個真實宮位/流年作根據，絕不杜撰。3) 200-280字內收尾，附 1-2 句具體建議。',
     ].join('\n');
 
     const headers = { 'Content-Type': 'application/json' };
     if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35000);
+    const timer = setTimeout(() => controller.abort(), 30000);
     try {
       const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -44,10 +73,10 @@ async function generateSmartFollowup({ question, bazi = null, ziwei = null, alma
           model: cfg.model,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: `使用者具體提問：「${q}」\n請直接回答這個問題本身，不要給通用模板。` },
+            { role: 'user', content: `/no_think\n問題：${q}` },
           ],
-          temperature: 0.68,
-          max_tokens: 700,
+          temperature: 0.65,
+          max_tokens: 460,
           chat_template_kwargs: { enable_thinking: false },
           stream: false,
         }),
@@ -61,7 +90,7 @@ async function generateSmartFollowup({ question, bazi = null, ziwei = null, alma
       return {
         mode: 'smart-ai',
         model: cfg.model,
-        reply: content,
+        reply: normalizeProseTrad(content),
       };
     } finally {
       clearTimeout(timer);
@@ -199,7 +228,7 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
       return {
         engine: 'premium-ai',
         model: cfg.model,
-        report: content,
+        report: normalizeProseTrad(content),
       };
     } finally {
       clearTimeout(timer);
