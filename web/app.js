@@ -1681,13 +1681,13 @@ async function runDrawLot() {
 
     const explainDrawerHtml = t
       ? `<details class="chart-drawer" style="margin-top:12px;">
-           <summary style="font-size:13.5px;">看不懂銅錢與六爻怎麼算出此卦？點此展開白話圖解</summary>
+           <summary style="font-size:13.5px;">六擲銅錢紀錄與卦象圖解</summary>
            <div class="drawer-body" style="font-size:13px;color:var(--ink-soft);line-height:1.7;">
              <div>古法「金錢卦」以三枚銅錢連擲六次（<strong>金字面 3 點、青銅背 2 點</strong>），由下往上決定本卦六爻與動爻：</div>
              <div class="cast-audit-list">${castAuditHtml}</div>
              <div><strong style="color:#57c1ff;">實線（━━）為陽爻</strong>：主動、開創、推進；<strong style="color:#57c1ff;">斷線（━ ━）為陰爻</strong>：承接、沉澱、守成。</div>
              <div style="margin-top:6px;"><strong style="color:#ffc533;">金色線為「${esc(movingLabel)}」</strong>：代表整件事的轉折核心——${esc(res.data.movingYao?.positionNote || '')}</div>
-             <div style="margin-top:6px;"><strong style="color:#ffffff;">本卦「${esc(h.name)}」→ 變卦「${esc(t.name)}」</strong>：將金色動爻陰陽翻轉後即得變卦，代表這件事往後的演變走向（${esc(t.verdict)}）。</div>
+             <div style="margin-top:6px;"><strong style="color:#ffffff;">本卦「${esc(h.name)}」→ 變卦「${esc(t.name)}」</strong>：將金色動爻陰陽翻轉後即得變卦，代表這件事往後的演變走向（${esc(String(t.verdict || '').replace(/[。！？]+$/, ''))}）。</div>
            </div>
          </details>`
       : '';

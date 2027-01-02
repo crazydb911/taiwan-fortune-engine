@@ -174,7 +174,7 @@ function serveStatic(res, urlPath, headOnly = false) {
       data = Buffer.from(data.toString('utf8').replace('</head>', inject), 'utf8');
     }
   }
-  const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=300';
+  const cacheControl = ext === '.html' ? 'no-store, must-revalidate' : 'public, max-age=300';
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
