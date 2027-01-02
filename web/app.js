@@ -1409,12 +1409,24 @@ async function runDrawLot() {
            <p><strong>今日建議行動：</strong>${esc(h.action)}</p>
          </div>`;
 
+    const explainDrawerHtml = t
+      ? `<details class="chart-drawer" style="margin-top:12px;">
+           <summary style="font-size:13.5px;">看不懂六爻線與變卦？點此展開白話圖解</summary>
+           <div class="drawer-body" style="font-size:13px;color:var(--ink-soft);line-height:1.7;">
+             <div><strong style="color:#57c1ff;">實線（━━）為陽爻</strong>：主動、開創、推進；<strong style="color:#57c1ff;">斷線（━ ━）為陰爻</strong>：承接、沉澱、守成（由下往上為初爻至上爻）。</div>
+             <div style="margin-top:6px;"><strong style="color:#ffc533;">金色線為「${esc(movingLabel)}」</strong>：代表整件事的轉折核心——${esc(res.data.movingYao?.positionNote || '')}</div>
+             <div style="margin-top:6px;"><strong style="color:#ffffff;">本卦「${esc(h.name)}」→ 變卦「${esc(t.name)}」</strong>：將金色動爻陰陽翻轉後即得變卦，代表這件事往後的演變走向（${esc(t.verdict)}）。</div>
+           </div>
+         </details>`
+      : '';
+
     stage.classList.add('hidden');
     card.classList.remove('hidden');
     card.innerHTML = `
       ${dualHexHtml}
       <div class="lot-verdict">${esc(h.verdict)}</div>
       ${directBlock}
+      ${explainDrawerHtml}
       <div class="verdict-note" style="margin-top:14px;">${esc(res.data.ruleNote || '')}</div>
       <p class="quiet-note" style="margin-top:10px;">${esc(res.data.caveat)}</p>
       <div class="action-row">
