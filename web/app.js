@@ -957,11 +957,11 @@ function downloadChartShareCard() {
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '600 30px "Space Grotesk", "Noto Sans TC", sans-serif';
-  ctx.fillText('歲時星曆 · ASTROLABE', 136, 136);
+  ctx.fillText('歲時星曆 · 專屬命盤', 136, 136);
   ctx.fillStyle = '#57C1FF';
   ctx.font = '500 24px "IBM Plex Mono", monospace';
   ctx.textAlign = 'right';
-  ctx.fillText(`${b.annual.year} // ${b.annual.ganZhi}`, 972, 136);
+  ctx.fillText(`${b.annual.year} · ${b.annual.ganZhi}年`, 972, 136);
   ctx.textAlign = 'left';
 
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
@@ -982,10 +982,10 @@ function downloadChartShareCard() {
 
   // Pillars matrix
   const pillars = [
-    ['YEAR', b.pillars.year],
-    ['MONTH', b.pillars.month],
-    ['DAY MASTER', b.pillars.day],
-    ['HOUR', b.pillars.hour],
+    ['年柱', b.pillars.year],
+    ['月柱', b.pillars.month],
+    ['日主', b.pillars.day],
+    ['時柱', b.pillars.hour],
   ];
   pillars.forEach(([lbl, p], idx) => {
     const x = 100 + idx * 224;
@@ -997,7 +997,7 @@ function downloadChartShareCard() {
     ctx.textAlign = 'center';
     const cx = x + 103;
     ctx.fillStyle = '#727987';
-    ctx.font = '500 18px "IBM Plex Mono", monospace';
+    ctx.font = '500 20px "Noto Sans TC", sans-serif';
     ctx.fillText(lbl, cx, 468);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '600 58px "Noto Serif TC", Georgia, serif';
@@ -1010,8 +1010,8 @@ function downloadChartShareCard() {
 
   // Natal SiHua
   ctx.fillStyle = '#727987';
-  ctx.font = '500 22px "IBM Plex Mono", monospace';
-  ctx.fillText('NATAL SIHUA // 生年四化', 100, 748);
+  ctx.font = '500 24px "Noto Sans TC", sans-serif';
+  ctx.fillText('生年四化焦點', 100, 748);
 
   (z.chart.natalMutagens || []).slice(0, 4).forEach((m, i) => {
     const y = 812 + i * 64;
@@ -1035,12 +1035,81 @@ function downloadChartShareCard() {
   ctx.fillText('已自動隱去出生年月日時，保護個人隱私。', 100, 1188);
   ctx.fillStyle = '#57C1FF';
   ctx.font = '500 24px "IBM Plex Mono", monospace';
-  ctx.fillText('fortune.sunchiang.eu.cc // 5-ENGINE TAIWAN ASTROLABE', 100, 1236);
+  ctx.fillText('fortune.sunchiang.eu.cc · 歲時星曆', 100, 1236);
 
-  const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
-  a.download = `astrolabe-chart-${b.annual.year}.png`;
-  a.click();
+  openShareCardModal(canvas, `astrolabe-chart-${b.annual.year}.png`, '專屬命盤分享圖卡');
+}
+
+let activeCardBlob = null;
+let activeCardDataUrl = '';
+let activeCardFilename = 'astrolabe-card.png';
+let activeCardTitle = '歲時星曆分享圖卡';
+
+function openShareCardModal(canvas, filename, title) {
+  activeCardFilename = filename;
+  activeCardTitle = title;
+  activeCardDataUrl = canvas.toDataURL('image/png');
+
+  const modal = document.getElementById('shareCardModal');
+  const img = document.getElementById('shareCardPreviewImg');
+  const heading = document.getElementById('shareCardTitle');
+  const nativeBtn = document.getElementById('shareCardNativeBtn');
+
+  if (!modal || !img) {
+    const a = document.createElement('a');
+    a.href = activeCardDataUrl;
+    a.download = filename;
+    a.click();
+    return;
+  }
+
+  heading.textContent = title;
+  img.src = activeCardDataUrl;
+  modal.classList.remove('hidden');
+
+  canvas.toBlob((blob) => {
+    activeCardBlob = blob;
+    const canFileShare =
+      Boolean(blob) &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      (() => {
+        try {
+          return navigator.canShare({ files: [new File([blob], filename, { type: 'image/png' })] });
+        } catch {
+          return false;
+        }
+      })();
+    nativeBtn.classList.toggle('hidden', !canFileShare);
+  }, 'image/png');
+
+  if (!modal.dataset.bound) {
+    modal.dataset.bound = '1';
+    const close = () => modal.classList.add('hidden');
+    document.getElementById('shareCardCloseBtn').addEventListener('click', close);
+    document.getElementById('shareCardBackdrop').addEventListener('click', close);
+    document.getElementById('shareCardNativeBtn').addEventListener('click', async () => {
+      if (!activeCardBlob) return;
+      try {
+        const file = new File([activeCardBlob], activeCardFilename, { type: 'image/png' });
+        await navigator.share({
+          files: [file],
+          title: activeCardTitle,
+          text: '歲時星曆｜https://fortune.sunchiang.eu.cc',
+        });
+      } catch (err) {
+        if (err && err.name !== 'AbortError') {
+          alert('請直接長按上方圖片，點「儲存到照片」即可存入相簿。');
+        }
+      }
+    });
+    document.getElementById('shareCardFileBtn').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = activeCardDataUrl;
+      a.download = activeCardFilename;
+      a.click();
+    });
+  }
 }
 
 async function copyTextSummary() {
@@ -1413,7 +1482,7 @@ function renderSynastryResult(s) {
     </div>
 
     <div class="action-row">
-      <button type="button" class="btn-outline" id="downloadSynCardBtn">下載雙人合盤圖卡</button>
+      <button type="button" class="btn-outline" id="downloadSynCardBtn">產生雙人合盤圖卡（存相簿）</button>
       <button type="button" class="btn-outline" id="copySynSummaryBtn">複製合盤摘要</button>
     </div>
     <p class="quiet-note">${esc(s.caveat)}</p>
@@ -1461,9 +1530,9 @@ function downloadSynastryShareCard() {
   ctx.fill();
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '600 30px "Space Grotesk", "Noto Sans TC", sans-serif';
-  ctx.fillText('歲時星曆 · SYNASTRY', 136, 136);
+  ctx.fillText('歲時星曆 · 雙人合盤', 136, 136);
   ctx.fillStyle = '#59D499';
-  ctx.font = '500 24px "IBM Plex Mono", monospace';
+  ctx.font = '500 24px "Noto Sans TC", sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(s.relationLabel, 972, 136);
   ctx.textAlign = 'left';
@@ -1489,7 +1558,7 @@ function downloadSynastryShareCard() {
     ctx.lineWidth = 2;
     ctx.strokeRect(x, 630, 424, 240);
     ctx.fillStyle = accent;
-    ctx.font = '500 20px "IBM Plex Mono", monospace';
+    ctx.font = '600 22px "Noto Sans TC", sans-serif';
     ctx.fillText(label, x + 28, 676);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '600 40px "Noto Serif TC", Georgia, serif';
@@ -1499,13 +1568,13 @@ function downloadSynastryShareCard() {
     ctx.fillText(`命宮：${p.mingStars.join('、') || '空宮'}`, x + 28, 792);
     ctx.fillText(`夫妻：${p.spouseStars.join('、') || '空宮'}`, x + 28, 834);
   };
-  drawPerson(100, `PERSON A // ${s.personA.label}`, s.personA, '#57C1FF');
-  drawPerson(556, `PERSON B // ${s.personB.label}`, s.personB, '#59D499');
+  drawPerson(100, `你 · ${s.personA.label}`, s.personA, '#57C1FF');
+  drawPerson(556, `對方 · ${s.personB.label}`, s.personB, '#59D499');
 
   // Key signals
   ctx.fillStyle = '#727987';
-  ctx.font = '500 20px "IBM Plex Mono", monospace';
-  ctx.fillText('RESONANCE SIGNALS', 100, 940);
+  ctx.font = '500 22px "Noto Sans TC", sans-serif';
+  ctx.fillText('雙方契合重點', 100, 940);
   const bullets = [
     `日主互動：${s.analysis.dayMaster.relation}`,
     `配偶宮（日支）：${s.analysis.dayBranch.type} ｜ 生肖年支：${s.analysis.yearBranch.type}`,
@@ -1530,10 +1599,7 @@ function downloadSynastryShareCard() {
   ctx.font = '500 24px "IBM Plex Mono", monospace';
   ctx.fillText('fortune.sunchiang.eu.cc/#synastry', 100, 1244);
 
-  const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
-  a.download = `astrolabe-synastry-${s.score}.png`;
-  a.click();
+  openShareCardModal(canvas, `astrolabe-synastry-${s.score}.png`, `雙人合盤圖卡（${s.score} 分）`);
 }
 
 async function copySynastrySummary() {

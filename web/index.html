@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4.3.0" />
+  <link rel="stylesheet" href="/styles.css?v=4.3.1" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -207,7 +207,7 @@
           <div class="reading-prose" id="primaryReading"></div>
 
           <div class="action-row">
-            <button type="button" class="btn-outline" id="downloadCardBtn">下載質感分享圖卡</button>
+            <button type="button" class="btn-outline" id="downloadCardBtn">產生分享圖卡（存相簿）</button>
             <button type="button" class="btn-outline" id="copySummaryBtn">複製命盤摘要</button>
             <button type="button" class="btn-outline" id="editBirthBtn">調整生日</button>
           </div>
@@ -573,6 +573,25 @@
     </footer>
   </div>
 
-  <script src="/app.js?v=4.3.0"></script>
+  <!-- 圖片預覽與存相簿 Modal（解決 iPhone 變成存「檔案」問題） -->
+  <div class="card-modal hidden" id="shareCardModal" role="dialog" aria-modal="true" aria-label="分享圖卡預覽">
+    <div class="card-modal-backdrop" id="shareCardBackdrop"></div>
+    <div class="card-modal-sheet">
+      <div class="card-modal-head">
+        <strong id="shareCardTitle">專屬命盤分享圖卡</strong>
+        <button type="button" class="card-modal-close" id="shareCardCloseBtn" aria-label="關閉">✕</button>
+      </div>
+      <p class="card-modal-tip">手機直接<strong>長按下方圖片 →「儲存到照片」</strong>，或點下方按鈕一鍵存相簿／分享至 LINE、IG。</p>
+      <div class="card-modal-img-wrap">
+        <img id="shareCardPreviewImg" alt="歲時星曆分享圖卡" />
+      </div>
+      <div class="action-row" style="margin-top:14px;">
+        <button type="button" class="btn-primary" id="shareCardNativeBtn" style="margin-top:0;">存到相簿 / 直接分享</button>
+        <button type="button" class="btn-outline" id="shareCardFileBtn">電腦下載 PNG</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=4.3.1"></script>
 </body>
 </html>
