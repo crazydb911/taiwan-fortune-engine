@@ -1589,6 +1589,81 @@ function downloadMarkdownFile(filename, content) {
 }
 
 function initDeepUnlockBindings() {
+  const wireShareFree = ({ btnId, codeId, statusId, kind }) => {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const status = document.getElementById(statusId);
+      const codeInput = document.getElementById(codeId);
+      const shareUrl = kind === 'synastry' ? 'https://fortune.sunchiang.eu.cc/#synastry' : 'https://fortune.sunchiang.eu.cc/';
+      const shareTitle = kind === 'synastry' ? '歲時星曆｜雙人契合合盤實測' : '歲時星曆｜不排錯命盤的台灣八字紫微';
+      const shareText =
+        kind === 'synastry' && state.synastry
+          ? `剛測完我們的八字＋紫微雙人合盤拿到 ${state.synastry.score} 分（${state.synastry.tier}）！免費又不存個資，你也可以來測：`
+          : '推薦這個免費又不存個資的台灣八字＋紫微命盤網站，比直接問 ChatGPT 準很多：';
+
+      btn.disabled = true;
+      const oldLabel = btn.textContent;
+      let sharedChannel = 'copy';
+
+      try {
+        if (navigator.share) {
+          btn.textContent = '請選擇要分享的好友或社群…';
+          await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+          sharedChannel = 'web-share';
+        } else {
+          // Desktop fallback: copy share text + open LINE share window
+          const fullText = `${shareText}\n${shareUrl}`;
+          try { await navigator.clipboard.writeText(fullText); } catch { /* ignore */ }
+          window.open(
+            `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`,
+            '_blank',
+            'noopener,noreferrer,width=560,height=640'
+          );
+          sharedChannel = 'line-web';
+        }
+
+        btn.textContent = '核發免費單次解鎖碼中…';
+        const res = await api('/api/share/unlock', {
+          method: 'POST',
+          body: JSON.stringify({ channel: sharedChannel }),
+        });
+
+        codeInput.value = res.code;
+        if (res.remainingUses > 0) {
+          status.textContent = res.alreadyClaimed
+            ? `已為你帶入先前領取的免費解鎖碼（${res.code}，剩餘 ${res.remainingUses} 次），點上方「解鎖」立即開始！`
+            : `感謝分享！已自動填入你的免費解鎖碼（${res.code}），點「解鎖」即可免費體驗 1,500 字深度詳批！`;
+        } else {
+          status.textContent = `你的免費分享體驗次數（${res.code}）已使用完畢；如需再次深度詳批，可點下方購買單次解鎖碼。`;
+        }
+        codeInput.focus();
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          status.textContent = '已取消分享；完成分享給好友即可免費獲得 1 次深度詳批解鎖碼。';
+        } else {
+          status.textContent = `領取失敗：${err.message || err}`;
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldLabel;
+      }
+    });
+  };
+
+  wireShareFree({
+    kind: 'reading',
+    btnId: 'readingShareFreeBtn',
+    codeId: 'readingUnlockCode',
+    statusId: 'readingUnlockStatus',
+  });
+  wireShareFree({
+    kind: 'synastry',
+    btnId: 'synShareFreeBtn',
+    codeId: 'synUnlockCode',
+    statusId: 'synUnlockStatus',
+  });
+
   const wire = ({ kind, formId, codeId, qId, btnId, statusId, outId, dlId }) => {
     const form = document.getElementById(formId);
     if (!form) return;

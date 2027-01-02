@@ -22,7 +22,7 @@ const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
-const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode } = require('./unlock.cjs');
+const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode, issueShareUnlockCode } = require('./unlock.cjs');
 const { generateDeepReport, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
@@ -359,16 +359,20 @@ function verifyPortalySignature(rawBodyBuffer, parsedPayload, signatureHeader, s
   return candidates.some((expected) => timingSafeEqualStr(expected, sig));
 }
 
+function getClientIp(req) {
+  return String(
+    req.headers['cf-connecting-ip'] ||
+      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+      req.socket?.remoteAddress ||
+      'unknown'
+  );
+}
+
 function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
   const buckets = new Map();
   return function checkLimit(req) {
     const now = Date.now();
-    const rawIp =
-      req.headers['cf-connecting-ip'] ||
-      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
-      req.socket?.remoteAddress ||
-      'unknown';
-    const ip = String(rawIp);
+    const ip = getClientIp(req);
     let entry = buckets.get(ip);
     if (!entry || now > entry.resetAt) {
       entry = { count: 0, resetAt: now + windowMs };
@@ -469,6 +473,7 @@ function createAppServer({ publicMode = false } = {}) {
           monetization: {
             paymentCheckoutUrl: String(process.env.PAYMENT_CHECKOUT_URL || '').trim() || null,
             paymentPriceLabel: String(process.env.PAYMENT_PRICE_LABEL || 'NT$99 單次解鎖 · 免訂閱').trim(),
+            shareFreeEnabled: true,
             portalyWebhookConfigured: Boolean(String(process.env.PORTALY_WEBHOOK_SECRET || '').trim()),
             premiumAiConfigured: premiumCfg.configured,
             premiumAiQueue: PREMIUM_AI_GATE.stats(),
@@ -495,6 +500,20 @@ function createAppServer({ publicMode = false } = {}) {
         } finally {
           release();
         }
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/share/unlock') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const result = issueShareUnlockCode({
+          clientIp: getClientIp(req),
+          channel: String(body.channel || 'share').slice(0, 20),
+        });
+        if (!result.ok) {
+          sendJson(res, 429, { ok: false, error: result.error });
+          return;
+        }
+        sendJson(res, 200, result);
         return;
       }
 

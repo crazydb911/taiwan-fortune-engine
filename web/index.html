@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=4.2.1" />
+  <link rel="stylesheet" href="/styles.css?v=4.3.0" />
 </head>
 <body>
   <canvas id="cosmosCanvas" aria-hidden="true"></canvas>
@@ -288,6 +288,11 @@
             </div>
           </div>
 
+          <div class="share-unlock-bar">
+            <button type="button" class="btn-share-free" id="readingShareFreeBtn">分享網站給好友，免費解鎖 1 次詳批</button>
+            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享到 LINE／Threads 後自動填入專屬解鎖碼</span>
+          </div>
+
           <form class="unlock-form" id="readingUnlockForm">
             <input type="text" id="readingUnlockQuestion" placeholder="想聚焦的問題（選填，如：今年適合轉職嗎？）" maxlength="200" />
             <div class="unlock-row">
@@ -535,6 +540,11 @@
             <div class="locked-pill">依據雙方真實命盤直白解析，不講空洞雞湯</div>
           </div>
 
+          <div class="share-unlock-bar">
+            <button type="button" class="btn-share-free" id="synShareFreeBtn">分享給對象或好友，免費解鎖 1 次雙人詳批</button>
+            <span class="quiet-note" style="margin:6px 0 0;">每人限領 1 次 · 分享到 LINE／Threads 後自動填入專屬解鎖碼</span>
+          </div>
+
           <form class="unlock-form" id="synUnlockForm">
             <input type="text" id="synUnlockQuestion" placeholder="想問兩人的問題（選填，如：適合一起創業嗎？）" maxlength="200" />
             <div class="unlock-row">
@@ -563,6 +573,6 @@
     </footer>
   </div>
 
-  <script src="/app.js?v=4.2.2"></script>
+  <script src="/app.js?v=4.3.0"></script>
 </body>
 </html>

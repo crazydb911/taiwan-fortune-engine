@@ -437,6 +437,36 @@ async function runAll() {
       assert.ok(okDeepJson.report.includes('專屬詳批'));
       assert.ok(!okDeepJson.report.includes('<think>'));
 
+      // Share-to-unlock free single-use code: idempotent per IP, works once for deep report
+      const shareIp = `198.51.100.${Math.floor(Math.random() * 200) + 10}`;
+      const shareRes1 = await fetch(`${pub.url}/api/share/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
+        body: JSON.stringify({ channel: 'web-share' }),
+      });
+      assert.equal(shareRes1.status, 200);
+      const shareJson1 = await shareRes1.json();
+      assert.equal(shareJson1.ok, true);
+      assert.equal(shareJson1.alreadyClaimed, false);
+      assert.ok(shareJson1.code.startsWith('STAR-'));
+
+      const shareRes2 = await fetch(`${pub.url}/api/share/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
+        body: JSON.stringify({ channel: 'web-share' }),
+      });
+      const shareJson2 = await shareRes2.json();
+      assert.equal(shareJson2.alreadyClaimed, true);
+      assert.equal(shareJson2.code, shareJson1.code);
+
+      const shareDeep = await fetch(`${pub.url}/api/report/deep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': shareIp },
+        body: JSON.stringify({ unlockCode: shareJson1.code, synastry: synSample }),
+      });
+      assert.equal(shareDeep.status, 200);
+      assert.equal((await shareDeep.json()).remainingUses, 0);
+
       // Portaly Webhook: HMAC-SHA256 verification, strict productId enforcement, idempotent paid order issuance, LINE claim anti-hijack, and refund revocation
       const prevPortalySecret = process.env.PORTALY_WEBHOOK_SECRET;
       const prevPortalyPid = process.env.PORTALY_PRODUCT_ID;

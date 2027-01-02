@@ -20,14 +20,16 @@ function ledgerPath() {
 
 function readLedger() {
   const fp = ledgerPath();
-  if (!fs.existsSync(fp)) return { schema: 2, codes: {}, orders: {} };
+  if (!fs.existsSync(fp)) return { schema: 2, codes: {}, orders: {}, shareClaims: {}, shareDaily: {} };
   try {
     const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-    if (!parsed || typeof parsed.codes !== 'object') return { schema: 2, codes: {}, orders: {} };
+    if (!parsed || typeof parsed.codes !== 'object') return { schema: 2, codes: {}, orders: {}, shareClaims: {}, shareDaily: {} };
     if (!parsed.orders || typeof parsed.orders !== 'object') parsed.orders = {};
+    if (!parsed.shareClaims || typeof parsed.shareClaims !== 'object') parsed.shareClaims = {};
+    if (!parsed.shareDaily || typeof parsed.shareDaily !== 'object') parsed.shareDaily = {};
     return parsed;
   } catch {
-    return { schema: 2, codes: {}, orders: {} };
+    return { schema: 2, codes: {}, orders: {}, shareClaims: {}, shareDaily: {} };
   }
 }
 
@@ -279,6 +281,76 @@ function claimOrderCode({ orderIdOrEmail, lineUserId = '' } = {}) {
   };
 }
 
+function issueShareUnlockCode({ clientIp = '', channel = 'share', dailyCap = 30 } = {}) {
+  const ipHash = hashIdentifier(clientIp || 'unknown');
+  const ledger = readLedger();
+  const now = Date.now();
+  const cooldownMs = 30 * 86400 * 1000;
+
+  // Prune expired shareClaims older than 30 days
+  for (const [k, v] of Object.entries(ledger.shareClaims || {})) {
+    if (!v || now - Date.parse(v.createdAt || 0) > cooldownMs) {
+      delete ledger.shareClaims[k];
+    }
+  }
+
+  const existing = ledger.shareClaims[ipHash];
+  if (existing && existing.code && ledger.codes[existing.code]) {
+    const entry = ledger.codes[existing.code];
+    return {
+      ok: true,
+      alreadyClaimed: true,
+      code: entry.code,
+      remainingUses: entry.remainingUses,
+      expiresAt: entry.expiresAt,
+    };
+  }
+
+  const todayKey = new Date(now + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const cap = Math.max(1, Number(process.env.SHARE_UNLOCK_DAILY_CAP || dailyCap) || 30);
+  const todayCount = Number(ledger.shareDaily[todayKey] || 0);
+  if (todayCount >= cap) {
+    return {
+      ok: false,
+      error: '今日免費分享體驗名額已全數領完，請明天再來或直接購買單次解鎖碼',
+    };
+  }
+
+  const code = `STAR-${randomChunk(4)}-${randomChunk(4)}`;
+  const createdAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + 24 * 3600 * 1000).toISOString();
+
+  ledger.codes[code] = {
+    code,
+    tier: 'deep-report',
+    label: `share-free:${String(channel || 'share').slice(0, 20)}`,
+    maxUses: 1,
+    remainingUses: 1,
+    createdAt,
+    expiresAt,
+    usedAt: [],
+  };
+  ledger.shareClaims[ipHash] = { code, createdAt };
+  ledger.shareDaily[todayKey] = todayCount + 1;
+
+  // Keep only recent 14 days of daily counters
+  const dayKeys = Object.keys(ledger.shareDaily).sort();
+  if (dayKeys.length > 14) {
+    for (const oldKey of dayKeys.slice(0, dayKeys.length - 14)) {
+      delete ledger.shareDaily[oldKey];
+    }
+  }
+
+  writeLedger(ledger);
+  return {
+    ok: true,
+    alreadyClaimed: false,
+    code,
+    remainingUses: 1,
+    expiresAt,
+  };
+}
+
 module.exports = {
   issueCode,
   listCodes,
@@ -288,4 +360,5 @@ module.exports = {
   issueOrGetOrderCode,
   revokeOrderCode,
   claimOrderCode,
+  issueShareUnlockCode,
 };
