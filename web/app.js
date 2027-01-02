@@ -2118,7 +2118,7 @@ function initDeepUnlockBindings() {
     if (hint && res.inviteId) {
       hint.textContent = clicks > 0
         ? `已成功邀請 ${clicks} / ${maxR} 位新好友（專屬碼尚餘 ${res.remainingUses} 次可用；再邀新好友自動 +1）`
-        : `專屬邀請連結已建立（目前 0 / ${maxR} 位造訪）· 須由不同網路與裝置的好友點開後自動發碼`;
+        : `專屬邀請連結已建立（目前 0 / ${maxR} 位造訪）· 須由不同裝置的好友點開後自動發碼`;
     }
     if (res.code && codeInput) {
       if (!codeInput.value.trim() || codeInput.value.trim() === res.code) {
@@ -2178,7 +2178,7 @@ function initDeepUnlockBindings() {
           const res = await refreshAllInviteStatuses(false);
           if (res && (!res.hasInvite || !res.code)) {
             const st = document.getElementById(cfg.statusId);
-            if (st) st.textContent = '尚未偵測到新好友點開連結（需由不同網路與裝置的好友造訪，自己開無痕不計次）；好友點開後再按此鈕即自動發碼。';
+            if (st) st.textContent = '尚未偵測到新好友點開連結（須由不同裝置的好友造訪，本機自點不計次）；好友點開後再按此鈕即自動發碼。';
           }
         } finally {
           checkBtn.disabled = false;

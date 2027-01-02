@@ -512,14 +512,7 @@ async function runAll() {
       assert.equal(invJson.code, null);
       assert.equal(invJson.verifiedClicks, 0);
 
-      // 2) Self-click (same IP or same device) & link preview bot MUST be rejected
-      const selfIpVisit = await (await fetch(`${pub.url}/api/share/visit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp, 'user-agent': 'Mozilla/5.0' },
-        body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
-      })).json();
-      assert.equal(selfIpVisit.counted, false);
-
+      // 2) Self-device click & link preview bot MUST be rejected
       const selfDevVisit = await (await fetch(`${pub.url}/api/share/visit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'Mozilla/5.0' },
@@ -542,10 +535,10 @@ async function runAll() {
       });
       assert.equal(strangerStatus.status, 403);
 
-      // 4) Real friend #1 visits -> issues 1-use STAR code; duplicate click ignored
+      // 4) Real friend #1 on the SAME Wi-Fi IP (e.g. partner/coworker sitting next to owner) with different device SUCCEEDS; duplicate device click ignored
       const realVisit1 = await (await fetch(`${pub.url}/api/share/visit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'Mozilla/5.0 Mobile' },
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp, 'user-agent': 'Mozilla/5.0 Mobile' },
         body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
       })).json();
       assert.equal(realVisit1.counted, true);
@@ -553,7 +546,7 @@ async function runAll() {
 
       const dupVisit1 = await (await fetch(`${pub.url}/api/share/visit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': friendIp1, 'user-agent': 'Mozilla/5.0 Mobile' },
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ownerIp, 'user-agent': 'Mozilla/5.0 Mobile' },
         body: JSON.stringify({ inviteId: invJson.inviteId, deviceId: devFriend1 }),
       })).json();
       assert.equal(dupVisit1.counted, false);

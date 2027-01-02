@@ -509,22 +509,27 @@ function recordShareInviteVisit({ inviteId = '', visitorIp = '', visitorDeviceId
   }
 
   const { ipHash: visIpHash, devHash: visDevHash } = buildOwnerIdentity(visitorIp, visitorDeviceId);
-  // Strict anti-self-click: reject if same IP OR same device as inviter
-  if (visIpHash && inv.ownerIpHash && visIpHash === inv.ownerIpHash) {
-    return { ok: true, counted: false, reason: 'self_ip' };
+  // Require a valid browser deviceId so bare scripts cannot farm clicks
+  if (!visDevHash) {
+    return { ok: true, counted: false, reason: 'missing_device' };
   }
-  if (visDevHash && inv.ownerDevHash && visDevHash === inv.ownerDevHash) {
+  // Anti-self-click: reject if same browser/device as inviter
+  if (inv.ownerDevHash && visDevHash === inv.ownerDevHash) {
     return { ok: true, counted: false, reason: 'self_device' };
   }
 
-  // Deduplicate same friend clicking repeatedly
+  // Deduplicate same friend device clicking repeatedly (allows couples/coworkers on the same Wi-Fi IP!)
   inv.visitorIpHashes = Array.isArray(inv.visitorIpHashes) ? inv.visitorIpHashes : [];
   inv.visitorDevHashes = Array.isArray(inv.visitorDevHashes) ? inv.visitorDevHashes : [];
-  if (visIpHash && inv.visitorIpHashes.includes(visIpHash)) {
-    return { ok: true, counted: false, reason: 'duplicate_ip' };
-  }
-  if (visDevHash && inv.visitorDevHashes.includes(visDevHash)) {
+  if (inv.visitorDevHashes.includes(visDevHash)) {
     return { ok: true, counted: false, reason: 'duplicate_device' };
+  }
+  // Soft anti-incognito guard: at most 3 distinct devices from the exact same IP as the inviter
+  if (visIpHash && inv.ownerIpHash && visIpHash === inv.ownerIpHash) {
+    const sameAsOwnerIpCount = inv.visitorIpHashes.filter((h) => h === visIpHash).length;
+    if (sameAsOwnerIpCount >= 3) {
+      return { ok: true, counted: false, reason: 'same_ip_limit' };
+    }
   }
 
   // Global daily reward cap
