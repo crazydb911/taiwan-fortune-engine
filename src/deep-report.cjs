@@ -17,7 +17,8 @@ const DIVINATION_AI_CACHE = new Map();
 async function interpretDivinationWithAi({ hexagram, movingYao, topic, question, lockedDate }) {
   const q = String(question || '').trim().slice(0, 120);
   if (!q) return null;
-  const cacheKey = `${lockedDate}|${hexagram.code}|${movingYao?.index || 1}|${q.toLowerCase()}`;
+  const normQ = q.toLowerCase().replace(/[\s？?！!。，,、；;：「」『』（）()]+/g, '');
+  const cacheKey = `${lockedDate}|${hexagram.code}|${movingYao?.index || 1}|${normQ}`;
   if (DIVINATION_AI_CACHE.has(cacheKey)) {
     return { cached: true, reply: DIVINATION_AI_CACHE.get(cacheKey) };
   }
