@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const { rangeReport } = require('./almanac.cjs');
 const { getDayHours } = require('./hours.cjs');
 const { drawDailyLot } = require('./divination.cjs');
+const { claimOrderCode } = require('./unlock.cjs');
 
 function getLineConfig() {
   return {
@@ -35,7 +36,7 @@ function todayTaipeiIso() {
   return now.toISOString().slice(0, 10);
 }
 
-function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟完整互動星曆', ctaUrl }) {
+function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟完整互動星曆', ctaUrl, accent = '#57C1FF' }) {
   return {
     type: 'flex',
     altText: `${title}｜${verdict}`,
@@ -43,17 +44,17 @@ function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟
       type: 'bubble',
       size: 'kilo',
       styles: {
-        header: { backgroundColor: '#F7F1E8' },
-        body: { backgroundColor: '#FFFFFF' },
-        footer: { backgroundColor: '#F7F1E8' },
+        header: { backgroundColor: '#0B0E14' },
+        body: { backgroundColor: '#11151E' },
+        footer: { backgroundColor: '#0B0E14' },
       },
       header: {
         type: 'box',
         layout: 'vertical',
         paddingAll: '18px',
         contents: [
-          { type: 'text', text: title, weight: 'bold', size: 'lg', color: '#1C1B1A', wrap: true },
-          { type: 'text', text: subtitle, size: 'xs', color: '#6B655D', margin: 'xs', wrap: true },
+          { type: 'text', text: title, weight: 'bold', size: 'lg', color: '#FFFFFF', wrap: true },
+          { type: 'text', text: subtitle, size: 'xs', color: accent, margin: 'xs', wrap: true },
         ],
       },
       body: {
@@ -62,15 +63,15 @@ function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟
         spacing: 'md',
         paddingAll: '18px',
         contents: [
-          { type: 'text', text: verdict, weight: 'bold', size: 'md', color: '#224228', wrap: true },
-          { type: 'separator', color: '#E1DCD3' },
+          { type: 'text', text: verdict, weight: 'bold', size: 'md', color: '#FFC533', wrap: true },
+          { type: 'separator', color: '#262D3D' },
           ...rows.map(([label, val]) => ({
             type: 'box',
             layout: 'baseline',
             spacing: 'sm',
             contents: [
-              { type: 'text', text: label, size: 'xs', color: '#838280', flex: 2 },
-              { type: 'text', text: String(val || '—'), size: 'sm', color: '#1C1B1A', flex: 5, wrap: true },
+              { type: 'text', text: label, size: 'xs', color: '#8E99AD', flex: 2 },
+              { type: 'text', text: String(val || '—'), size: 'sm', color: '#E8EDF5', flex: 5, wrap: true },
             ],
           })),
         ],
@@ -83,7 +84,7 @@ function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟
           {
             type: 'button',
             style: 'primary',
-            color: '#1C1B1A',
+            color: '#1F6FEB',
             height: 'sm',
             action: { type: 'uri', label: ctaLabel, uri: ctaUrl },
           },
@@ -93,8 +94,98 @@ function buildFlexCard({ title, subtitle, verdict, rows = [], ctaLabel = '開啟
   };
 }
 
-function buildLineReplyMessages(userText, liffUrl) {
+function extractClaimCandidate(text) {
+  const t = String(text || '').trim();
+  const explicit = /^(?:領碼|領取|訂單|查詢|解鎖碼)\s*[:：]?\s*([A-Za-z0-9._%+-@]{6,80})$/.exec(t);
+  if (explicit) return { isExplicit: true, ref: explicit[1].trim() };
+  // Bare Portaly order ID (typically 16-32 alphanumeric chars) or bare email
+  if (/^[A-Za-z0-9_-]{12,40}$/.test(t) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) {
+    return { isExplicit: false, ref: t };
+  }
+  return null;
+}
+
+function buildLineReplyMessages(userText, liffUrl, { lineUserId = '' } = {}) {
   const text = String(userText || '').trim();
+
+  // Auto-claim paid Portaly unlock code by order ID or purchase email
+  const claimCand = extractClaimCandidate(text);
+  if (claimCand) {
+    const res = claimOrderCode({ orderIdOrEmail: claimCand.ref, lineUserId });
+    if (res.found) {
+      if (res.status === 'refunded') {
+        return [
+          buildFlexCard({
+            title: '此筆訂單已辦理退款',
+            subtitle: `訂單編號：${res.orderId}`,
+            verdict: '對應之單次深度詳批解鎖碼已自動失效。',
+            rows: [['說明', '若為誤判或需協助，請直接留言告知。']],
+            ctaLabel: '回到歲時星曆首頁',
+            ctaUrl: liffUrl,
+            accent: '#FF6B6B',
+          }),
+        ];
+      }
+      if (res.status === 'claimed_by_other') {
+        return [
+          buildFlexCard({
+            title: '此訂單已被其他帳號領取',
+            subtitle: '安全防冒領機制保護中',
+            verdict: '每筆訂單僅綁定首次領碼之 LINE 帳號，無法重複轉領。',
+            rows: [['協助', '如您為本人購買卻無法領取，請提供付款截圖聯繫客服。']],
+            ctaLabel: '開啟歲時星曆',
+            ctaUrl: liffUrl,
+            accent: '#FF6B6B',
+          }),
+        ];
+      }
+      return [
+        buildFlexCard({
+          title: '專屬深度 AI 詳批解鎖碼',
+          subtitle: `訂單 ${res.orderId} · 付款核對完成`,
+          verdict: res.code,
+          rows: [
+            ['剩餘次數', `${res.remainingUses} 次（免訂閱）`],
+            ['使用方式', '點擊下方開啟網站排盤或雙人合盤，於底部輸入上方 STAR 解鎖碼即可生成 1,500 字深度報告並下載。'],
+          ],
+          ctaLabel: '立即前往輸入解鎖碼',
+          ctaUrl: liffUrl,
+          accent: '#59D499',
+        }),
+        { type: 'text', text: res.code },
+      ];
+    }
+    if (claimCand.isExplicit) {
+      return [
+        buildFlexCard({
+          title: '尚未查到此筆付款紀錄',
+          subtitle: '系統約需 10–30 秒同步 Portaly 付款通知',
+          verdict: '請確認訂單編號（或付款信箱）是否輸入正確，稍候半分鐘再傳一次即可。',
+          rows: [['範例', '直接貼上 Portaly 訂單編號，或輸入：領碼 您的付款信箱']],
+          ctaLabel: '開啟歲時星曆',
+          ctaUrl: liffUrl,
+          accent: '#FFC533',
+        }),
+      ];
+    }
+  }
+
+  if (/雙人|合盤|契合|配對|情侶|伴侶|合夥/.test(text)) {
+    return [
+      buildFlexCard({
+        title: '雙人星曆契合合盤',
+        subtitle: '八字日主五合・配偶宮刑沖・紫微夫妻宮',
+        verdict: '一鍵實測兩人磁場分數，並生成無個資科技分享圖卡！',
+        rows: [
+          ['感情伴侶', '看出天生吸引力、日支磨合點與實話避雷建議'],
+          ['事業合夥', '檢查五行互補與分工界線，少走冤枉路'],
+        ],
+        ctaLabel: '立即測雙人契合合盤',
+        ctaUrl: `${liffUrl}#synastry`,
+        accent: '#FFC533',
+      }),
+    ];
+  }
 
   if (/抽|卦|籤|運勢|迷惘|煩/.test(text)) {
     const topic = /感情|愛|另一半|對象/.test(text) ? 'love' : /工作|事業|轉職|錢|財/.test(text) ? 'career' : 'overview';
@@ -111,6 +202,7 @@ function buildLineReplyMessages(userText, liffUrl) {
         ],
         ctaLabel: '輸入生辰看完整八字與紫微',
         ctaUrl: liffUrl,
+        accent: '#57C1FF',
       }),
     ];
   }
@@ -131,22 +223,25 @@ function buildLineReplyMessages(userText, liffUrl) {
         ],
         ctaLabel: '開啟多引擎擇日與避沖篩選',
         ctaUrl: `${liffUrl}#almanac`,
+        accent: '#59D499',
       }),
     ];
   }
 
   return [
     buildFlexCard({
-      title: '歲時星曆 · 台灣命理與擇日',
-      subtitle: '五引擎精準排盤｜八字・紫微・雙源黃曆',
-      verdict: '直接點下方開啟三步引導式排盤，或在聊天室輸入「抽一卦」「今日黃曆」。',
+      title: '歲時星曆 · 台灣動態天文星曆儀',
+      subtitle: '五引擎精準排盤｜八字・紫微・雙人合盤・雙源黃曆',
+      verdict: '點底部選單立即開始，或在聊天室直接輸入關鍵字互動：',
       rows: [
-        ['指令一', '輸入「抽一卦」：忘記出生時辰也能即時占問'],
-        ['指令二', '輸入「今日黃曆」：查看今日農曆干支、宜忌與吉時'],
-        ['完整版', '點下方按鈕在 LINE 內開啟八字、紫微與擇日精靈'],
+        ['即時起卦', '輸入「抽一卦」：免出生時辰 3 秒得六爻指引'],
+        ['雙人合盤', '輸入「雙人合盤」：測情侶／合夥契合度與分享圖卡'],
+        ['今日黃曆', '輸入「今日黃曆」：查今日農曆干支、宜忌與吉時'],
+        ['自動領碼', '已購買深度詳批者，直接貼上 Portaly 訂單編號秒領解鎖碼'],
       ],
-      ctaLabel: '立即開啟引導式星曆',
+      ctaLabel: '立即開啟歲時星曆',
       ctaUrl: liffUrl,
+      accent: '#57C1FF',
     }),
   ];
 }
@@ -185,7 +280,8 @@ async function handleLineWebhook(rawBodyBuffer, signatureHeader) {
     if (!ev.replyToken) continue;
     if (ev.type === 'follow' || (ev.type === 'message' && ev.message?.type === 'text')) {
       const userText = ev.type === 'follow' ? '' : ev.message.text;
-      const msgs = buildLineReplyMessages(userText, cfg.liffUrl);
+      const lineUserId = ev.source?.userId || '';
+      const msgs = buildLineReplyMessages(userText, cfg.liffUrl, { lineUserId });
       if (cfg.channelAccessToken) {
         await replyToLine(ev.replyToken, msgs, cfg.channelAccessToken);
         replied++;

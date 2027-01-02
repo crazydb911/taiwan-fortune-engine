@@ -20,14 +20,21 @@ function ledgerPath() {
 
 function readLedger() {
   const fp = ledgerPath();
-  if (!fs.existsSync(fp)) return { schema: 1, codes: {} };
+  if (!fs.existsSync(fp)) return { schema: 2, codes: {}, orders: {} };
   try {
     const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-    if (!parsed || typeof parsed.codes !== 'object') return { schema: 1, codes: {} };
+    if (!parsed || typeof parsed.codes !== 'object') return { schema: 2, codes: {}, orders: {} };
+    if (!parsed.orders || typeof parsed.orders !== 'object') parsed.orders = {};
     return parsed;
   } catch {
-    return { schema: 1, codes: {} };
+    return { schema: 2, codes: {}, orders: {} };
   }
+}
+
+function hashIdentifier(raw) {
+  const norm = String(raw || '').trim().toLowerCase();
+  if (!norm) return null;
+  return crypto.createHash('sha256').update(norm).digest('hex').slice(0, 24);
 }
 
 function writeLedger(data) {
@@ -127,9 +134,113 @@ function validateAndConsumeCode(rawCode, { consume = true } = {}) {
   };
 }
 
+function issueOrGetOrderCode({ orderId, email = '', productId = '', source = 'portaly', uses = 1, expiresDays = 60 } = {}) {
+  const oid = String(orderId || '').trim();
+  if (!oid || oid.length < 4 || oid.length > 80) {
+    throw new Error('Invalid orderId');
+  }
+  const ledger = readLedger();
+  const existing = ledger.orders[oid];
+  if (existing && existing.code && ledger.codes[existing.code]) {
+    return { created: false, order: existing, codeEntry: ledger.codes[existing.code] };
+  }
+
+  const maxUses = Math.max(1, Math.min(100, Number(uses) || 1));
+  const days = Math.max(1, Math.min(3650, Number(expiresDays) || 60));
+  const code = `STAR-${randomChunk(4)}-${randomChunk(4)}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + days * 86400 * 1000).toISOString();
+
+  ledger.codes[code] = {
+    code,
+    tier: 'deep-report',
+    label: `${source}:${oid}`.slice(0, 60),
+    maxUses,
+    remainingUses: maxUses,
+    createdAt: now.toISOString(),
+    expiresAt,
+    usedAt: [],
+  };
+  ledger.orders[oid] = {
+    orderId: oid,
+    source,
+    productId: String(productId || '').slice(0, 60),
+    code,
+    emailHash: hashIdentifier(email),
+    claimedByHash: null,
+    status: 'paid',
+    createdAt: now.toISOString(),
+    refundedAt: null,
+  };
+  writeLedger(ledger);
+  return { created: true, order: ledger.orders[oid], codeEntry: ledger.codes[code] };
+}
+
+function revokeOrderCode(orderId) {
+  const oid = String(orderId || '').trim();
+  if (!oid) return { revoked: false, reason: 'missing orderId' };
+  const ledger = readLedger();
+  const order = ledger.orders[oid];
+  if (!order) return { revoked: false, reason: 'order not found' };
+  order.status = 'refunded';
+  order.refundedAt = new Date().toISOString();
+  const codeEntry = ledger.codes[order.code];
+  if (codeEntry) {
+    codeEntry.remainingUses = 0;
+    codeEntry.revokedAt = order.refundedAt;
+  }
+  writeLedger(ledger);
+  return { revoked: true, orderId: oid, code: order.code };
+}
+
+function claimOrderCode({ orderIdOrEmail, lineUserId = '' } = {}) {
+  const raw = String(orderIdOrEmail || '').trim();
+  if (!raw) return { found: false };
+  const ledger = readLedger();
+  const userHash = hashIdentifier(lineUserId);
+
+  let order = ledger.orders[raw] || null;
+  if (!order && raw.includes('@')) {
+    const eh = hashIdentifier(raw);
+    const matches = Object.values(ledger.orders || {})
+      .filter((o) => o.emailHash && o.emailHash === eh && o.status === 'paid')
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    order = matches[0] || null;
+  }
+  if (!order) return { found: false };
+
+  if (order.status === 'refunded') {
+    return { found: true, status: 'refunded', orderId: order.orderId };
+  }
+
+  // Bind to first LINE user who claims this order so strangers cannot steal it
+  if (userHash) {
+    if (order.claimedByHash && order.claimedByHash !== userHash) {
+      return { found: true, status: 'claimed_by_other', orderId: order.orderId };
+    }
+    if (!order.claimedByHash) {
+      order.claimedByHash = userHash;
+      writeLedger(ledger);
+    }
+  }
+
+  const codeEntry = ledger.codes[order.code];
+  return {
+    found: true,
+    status: 'ok',
+    orderId: order.orderId,
+    code: order.code,
+    remainingUses: codeEntry ? codeEntry.remainingUses : 0,
+    expiresAt: codeEntry ? codeEntry.expiresAt : null,
+  };
+}
+
 module.exports = {
   issueCode,
   listCodes,
   validateAndConsumeCode,
   normalizeCode,
+  issueOrGetOrderCode,
+  revokeOrderCode,
+  claimOrderCode,
 };

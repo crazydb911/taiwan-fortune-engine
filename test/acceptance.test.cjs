@@ -5,6 +5,7 @@
  * Traditional Chinese normalization, Taiwan holidays, CLI, and Local Web Server APIs.
  */
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -17,6 +18,7 @@ const { natalChart } = require('../src/ziwei.cjs');
 const { interpretOffline } = require('../src/interpreter.cjs');
 const { calculateSynastry } = require('../src/synastry.cjs');
 const { issueCode } = require('../src/unlock.cjs');
+const { buildLineReplyMessages } = require('../src/line.cjs');
 const { startServer } = require('../src/server.cjs');
 
 const SYNTHETIC_NATAL = {
@@ -437,6 +439,77 @@ async function runAll() {
         body: JSON.stringify({ unlockCode: issued.code, synastry: synSample }),
       });
       assert.equal(reuseDeep.status, 403);
+
+      // Portaly Webhook: HMAC-SHA256 verification, idempotent paid order issuance, LINE claim anti-hijack, and refund revocation
+      const prevPortalySecret = process.env.PORTALY_WEBHOOK_SECRET;
+      const testSecret = 'test-portaly-secret-key-12345';
+      process.env.PORTALY_WEBHOOK_SECRET = testSecret;
+      try {
+        const orderId = `portalyTest${Date.now()}`;
+        const paidPayload = {
+          event: 'paid',
+          timestamp: new Date().toISOString(),
+          data: {
+            id: orderId,
+            productId: 'WiQ3BjaLPXLdDYVXieI0',
+            amount: 99,
+            currency: 'TWD',
+            customerData: { email: 'buyer-test@example.com', name: 'Test', phone: '' },
+          },
+        };
+        const badSigRes = await fetch(`${pub.url}/api/webhook/portaly`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Portaly-Signature': 'deadbeef' },
+          body: JSON.stringify(paidPayload),
+        });
+        assert.equal(badSigRes.status, 401);
+
+        const validSig = crypto.createHmac('sha256', testSecret).update(JSON.stringify(paidPayload.data)).digest('hex');
+        const paidRes1 = await fetch(`${pub.url}/api/webhook/portaly`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Portaly-Signature': validSig },
+          body: JSON.stringify(paidPayload),
+        });
+        assert.equal(paidRes1.status, 200);
+        const paidJson1 = await paidRes1.json();
+        assert.equal(paidJson1.created, true);
+
+        // Idempotent retry must NOT mint a second code
+        const paidRes2 = await fetch(`${pub.url}/api/webhook/portaly`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Portaly-Signature': validSig },
+          body: JSON.stringify(paidPayload),
+        });
+        assert.equal((await paidRes2.json()).created, false);
+
+        // First LINE user claims the code cleanly; a different LINE user is blocked from hijacking
+        const ownerReply = buildLineReplyMessages(orderId, 'https://liff.line.me/test', { lineUserId: 'U_OWNER_1' });
+        assert.equal(ownerReply.length, 2);
+        assert.ok(ownerReply[1].text.startsWith('STAR-'));
+        const hijackerReply = buildLineReplyMessages(orderId, 'https://liff.line.me/test', { lineUserId: 'U_STRANGER_2' });
+        assert.equal(hijackerReply.length, 1);
+        assert.ok(hijackerReply[0].altText.includes('已被其他帳號領取'));
+
+        // Refund webhook revokes the issued code immediately
+        const refundPayload = { event: 'refund', data: { id: orderId, productId: 'WiQ3BjaLPXLdDYVXieI0' } };
+        const refundSig = crypto.createHmac('sha256', testSecret).update(JSON.stringify(refundPayload.data)).digest('hex');
+        const refundRes = await fetch(`${pub.url}/api/webhook/portaly`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Portaly-Signature': refundSig },
+          body: JSON.stringify(refundPayload),
+        });
+        assert.equal((await refundRes.json()).revoked, true);
+
+        const revokedDeep = await fetch(`${pub.url}/api/report/deep`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ unlockCode: ownerReply[1].text, synastry: synSample }),
+        });
+        assert.equal(revokedDeep.status, 403);
+      } finally {
+        if (prevPortalySecret === undefined) delete process.env.PORTALY_WEBHOOK_SECRET;
+        else process.env.PORTALY_WEBHOOK_SECRET = prevPortalySecret;
+      }
     } finally {
       if (prevUrl === undefined) delete process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL;
       else process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL = prevUrl;

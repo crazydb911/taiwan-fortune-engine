@@ -10,6 +10,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { WEB_DIR, DOCS_DIR, getRuntimeCapabilities, getPackageVersion } = require('./config.cjs');
 const { rangeReport, compareSolarTerms, getCacheStats, SUPPORTED_EVENTS, EVENT_META } = require('./almanac.cjs');
 const { getDayHours } = require('./hours.cjs');
@@ -19,7 +20,7 @@ const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
-const { validateAndConsumeCode } = require('./unlock.cjs');
+const { validateAndConsumeCode, issueOrGetOrderCode, revokeOrderCode } = require('./unlock.cjs');
 const { generateDeepReport, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
@@ -283,6 +284,24 @@ async function handleChat(req, res) {
   }
 }
 
+function timingSafeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length === 0 || ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function verifyPortalySignature(rawBodyBuffer, parsedPayload, signatureHeader, secret) {
+  if (!secret || !signatureHeader) return false;
+  const sig = String(signatureHeader).trim().toLowerCase();
+  const candidates = [];
+  if (parsedPayload && parsedPayload.data && typeof parsedPayload.data === 'object') {
+    candidates.push(crypto.createHmac('sha256', secret).update(JSON.stringify(parsedPayload.data)).digest('hex'));
+  }
+  candidates.push(crypto.createHmac('sha256', secret).update(rawBodyBuffer).digest('hex'));
+  return candidates.some((expected) => timingSafeEqualStr(expected, sig));
+}
+
 function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
   const buckets = new Map();
   return function checkLimit(req) {
@@ -392,6 +411,7 @@ function createAppServer({ publicMode = false } = {}) {
           monetization: {
             paymentCheckoutUrl: String(process.env.PAYMENT_CHECKOUT_URL || '').trim() || null,
             paymentPriceLabel: String(process.env.PAYMENT_PRICE_LABEL || 'NT$99 單次解鎖 · 免訂閱').trim(),
+            portalyWebhookConfigured: Boolean(String(process.env.PORTALY_WEBHOOK_SECRET || '').trim()),
             premiumAiConfigured: premiumCfg.configured,
             premiumAiQueue: PREMIUM_AI_GATE.stats(),
           },
@@ -455,6 +475,49 @@ function createAppServer({ publicMode = false } = {}) {
         const rawBody = await readRawBody(req);
         const out = await handleLineWebhook(rawBody, req.headers['x-line-signature']);
         sendJson(res, out.statusCode, out.body);
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/webhook/portaly') {
+        const secret = String(process.env.PORTALY_WEBHOOK_SECRET || '').trim();
+        if (!secret) {
+          sendJson(res, 503, { ok: false, error: 'PORTALY_WEBHOOK_SECRET is not configured on this server' });
+          return;
+        }
+        const rawBody = await readRawBody(req);
+        let payload;
+        try {
+          payload = JSON.parse(rawBody.toString('utf8').trim() || '{}');
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON payload' });
+          return;
+        }
+        const sigHeader = req.headers['x-portaly-signature'];
+        if (!verifyPortalySignature(rawBody, payload, sigHeader, secret)) {
+          sendJson(res, 401, { ok: false, error: 'Invalid X-Portaly-Signature' });
+          return;
+        }
+        const event = String(payload.event || '').toLowerCase();
+        const orderData = payload.data || {};
+        const orderId = String(orderData.id || '').trim();
+        const productId = String(orderData.productId || '').trim();
+        const expectedProductId = String(process.env.PORTALY_PRODUCT_ID || '').trim();
+        if (expectedProductId && productId && productId !== expectedProductId) {
+          sendJson(res, 200, { ok: true, ignored: true, reason: 'productId mismatch' });
+          return;
+        }
+        if (event === 'paid' && orderId) {
+          const email = String(orderData.customerData?.email || '').trim();
+          const out = issueOrGetOrderCode({ orderId, email, productId, source: 'portaly', uses: 1, expiresDays: 60 });
+          sendJson(res, 200, { ok: true, event: 'paid', orderId, created: out.created });
+          return;
+        }
+        if (event === 'refund' && orderId) {
+          const rev = revokeOrderCode(orderId);
+          sendJson(res, 200, { ok: true, event: 'refund', orderId, revoked: rev.revoked });
+          return;
+        }
+        sendJson(res, 200, { ok: true, event: event || 'unknown', ignored: true });
         return;
       }
 
