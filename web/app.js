@@ -1460,7 +1460,7 @@ function createCastPainter(canvas) {
     ring();
     ctx.restore();
     const line = lines?.[index];
-    for (let j = 0; j < 3; j++) {
+    const poses = [0, 1, 2].map(j => {
       const a = tau * j / 3 - Math.PI / 2;
       const start = lines?.[index - 1]?.faces[j] ?? (j === 1 ? 0 : 1);
       const end = line?.faces[j] ?? start;
@@ -1477,26 +1477,34 @@ function createCastPainter(canvas) {
       const angle = line ? Math.PI * (2 + (start !== end ? 1 : 0)) * t + rebound * 0.22 : hover * 0.035;
       const tilt = Math.cos(angle);
       const side = tilt < 0 ? 1 - start : start;
+      return { j, a, after, arc, hover, z, angle, tilt, side };
+    });
+    for (const p of poses) {
       ctx.save();
-      ctx.translate(65 * Math.cos(a), 65 * Math.sin(a));
+      ctx.translate(65 * Math.cos(p.a), 65 * Math.sin(p.a));
       ctx.save();
-      ctx.globalAlpha = 1 - z / 85;
-      ctx.translate(2, 5 + z * 0.1);
-      ctx.scale(1 + z / 125, 0.86 + z / 140);
+      ctx.globalAlpha = 1 - p.z / 85;
+      ctx.translate(2, 5 + p.z * 0.1);
+      ctx.scale(1 + p.z / 125, 0.86 + p.z / 140);
       shadow();
       ctx.restore();
-      if (line && !still) impact(after / 190, line.changes);
-      ctx.translate(arc * (j === 1 ? 14 : -12), -z);
-      ctx.scale(1 + z / 225, 1 + z / 225);
+      if (line && !still) impact(p.after / 190, line.changes);
+      ctx.restore();
+    }
+    for (const p of poses) {
+      ctx.save();
+      ctx.translate(65 * Math.cos(p.a), 65 * Math.sin(p.a));
+      ctx.translate(p.arc * (p.j === 1 ? 14 : -12), -p.z);
+      ctx.scale(1 + p.z / 225, 1 + p.z / 225);
       // Rotate the flip axis in the XY plane, then project the tilted disc.
-      const axis = a + (line ? arc * 0.6 : time / 850);
-      const spin = -axis + (line ? arc * (j - 1) : hover * 0.025);
+      const axis = p.a + (line ? p.arc * 0.6 : time / 850);
+      const spin = -axis + (line ? p.arc * (p.j - 1) : p.hover * 0.025);
       ctx.rotate(axis);
-      const depth = 2 + 5 * Math.abs(Math.sin(angle));
+      const depth = 2 + 5 * Math.abs(Math.sin(p.angle));
       for (let k = depth; k > 0; k -= 1) {
         ctx.save();
         ctx.translate(0, k);
-        ctx.scale(1, Math.max(0.025, Math.abs(tilt)));
+        ctx.scale(1, Math.max(0.025, Math.abs(p.tilt)));
         ctx.rotate(spin);
         ctx.beginPath();
         ctx.arc(0, 0, 32, 0, tau);
@@ -1505,9 +1513,9 @@ function createCastPainter(canvas) {
         ctx.fill('evenodd');
         ctx.restore();
       }
-      ctx.scale(1, Math.abs(tilt));
+      ctx.scale(1, Math.abs(p.tilt));
       ctx.rotate(spin);
-      coins[side]();
+      coins[p.side]();
       ctx.restore();
     }
   };
@@ -1551,15 +1559,23 @@ async function runDrawLot() {
       let result, lines, started, settled = 0;
       const origin = performance.now();
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      function coinFormula(points) {
+        if (points === 9) return { combo: '三字', math: '3+3+3=9', glyph: '━━ 動' };
+        if (points === 7) return { combo: '一字二背', math: '3+2+2=7', glyph: '━━' };
+        if (points === 8) return { combo: '二字一背', math: '3+3+2=8', glyph: '━ ━' };
+        return { combo: '三背', math: '2+2+2=6', glyph: '━ ━ 動' };
+      }
       function settle(i) {
         const { bit, changes, name, points } = lines[i];
         const label = rows[i].textContent + '爻';
+        const f = coinFormula(points);
         rows[i].className = 'settled' + (changes ? ' moving' : '') + (bit ? '' : ' yin');
         rows[i].setAttribute('aria-label', label + name + (changes ? '動' : ''));
         badge.textContent = label + '定象 · ' + name + (changes ? '（動）' : '');
         count.textContent = '0' + (i + 1) + ' / 06';
-        sub.textContent = i === 5 ? '六爻定象，展開本卦與變卦解讀'
-          : label + ' · ' + points + ' 點' + (changes ? '，此爻為動爻' : '') + '，續擲' + rows[i + 1].textContent + '爻';
+        sub.textContent = i === 5
+          ? `${f.combo}（${f.math}）→ ${name}${changes ? '動爻' : ''} · 六爻定象完成`
+          : `${f.combo}（${f.math}）→ ${name}${changes ? '動爻（翻變）' : ''} ${f.glyph}`;
       }
       function tick(now) {
         if (signal.aborted) return;
@@ -1647,11 +1663,29 @@ async function runDrawLot() {
            <p><strong>今日建議行動：</strong>${esc(h.action)}</p>
          </div>`;
 
+    const castRecord = castLines(h.bits, movingIdx || 1);
+    const yaoNames = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
+    const castAuditHtml = castRecord.map((item, idx) => {
+      const info = item.points === 9
+        ? { combo: '三字', math: '3+3+3=9', glyph: '━━ 轉陰' }
+        : item.points === 7
+          ? { combo: '一字二背', math: '3+2+2=7', glyph: '━━' }
+          : item.points === 8
+            ? { combo: '二字一背', math: '3+3+2=8', glyph: '━ ━' }
+            : { combo: '三背', math: '2+2+2=6', glyph: '━ ━ 轉陽' };
+      return `<div class="cast-audit-row${item.changes ? ' is-moving' : ''}">
+        <span>${yaoNames[idx]} · ${info.combo}</span>
+        <span class="cast-audit-math">${info.math} → ${item.name} ${info.glyph}</span>
+      </div>`;
+    }).join('');
+
     const explainDrawerHtml = t
       ? `<details class="chart-drawer" style="margin-top:12px;">
-           <summary style="font-size:13.5px;">看不懂六爻線與變卦？點此展開白話圖解</summary>
+           <summary style="font-size:13.5px;">看不懂銅錢與六爻怎麼算出此卦？點此展開白話圖解</summary>
            <div class="drawer-body" style="font-size:13px;color:var(--ink-soft);line-height:1.7;">
-             <div><strong style="color:#57c1ff;">實線（━━）為陽爻</strong>：主動、開創、推進；<strong style="color:#57c1ff;">斷線（━ ━）為陰爻</strong>：承接、沉澱、守成（由下往上為初爻至上爻）。</div>
+             <div>古法「金錢卦」以三枚銅錢連擲六次（<strong>金字面 3 點、青銅背 2 點</strong>），由下往上決定本卦六爻與動爻：</div>
+             <div class="cast-audit-list">${castAuditHtml}</div>
+             <div><strong style="color:#57c1ff;">實線（━━）為陽爻</strong>：主動、開創、推進；<strong style="color:#57c1ff;">斷線（━ ━）為陰爻</strong>：承接、沉澱、守成。</div>
              <div style="margin-top:6px;"><strong style="color:#ffc533;">金色線為「${esc(movingLabel)}」</strong>：代表整件事的轉折核心——${esc(res.data.movingYao?.positionNote || '')}</div>
              <div style="margin-top:6px;"><strong style="color:#ffffff;">本卦「${esc(h.name)}」→ 變卦「${esc(t.name)}」</strong>：將金色動爻陰陽翻轉後即得變卦，代表這件事往後的演變走向（${esc(t.verdict)}）。</div>
            </div>
