@@ -219,10 +219,19 @@ function initSolarClock() {
     const shichen = SHICHEN_NAMES[shichenIdx];
 
     const tc = document.getElementById('telemetryClock');
-    if (tc) tc.textContent = `121.5654°E · ${hh}:${mm} ${shichen}`;
+    if (tc) tc.textContent = `臺北 ${hh}:${mm} · ${shichen}`;
   }
   tick();
   setInterval(tick, 15000);
+}
+
+function formatHumanDelta(rawDelta) {
+  const m = /^([+-])(\d{2})m(\d{2})s$/.exec(String(rawDelta || ''));
+  if (!m) return '已校準台灣太陽時';
+  const sign = m[1] === '+' ? '快' : '慢';
+  const min = Number(m[2]);
+  const sec = Number(m[3]);
+  return `太陽時校正：比標準時間${sign} ${min} 分 ${sec} 秒`;
 }
 
 function renderLiveEphemeris(eph) {
@@ -230,11 +239,11 @@ function renderLiveEphemeris(eph) {
   const lunarEl = document.getElementById('ephLunar');
   const deltaEl = document.getElementById('ephDelta');
   if (lunarEl) {
-    const termPart = eph.nextTerm ? ` · 距${eph.nextTerm.name} ${eph.nextTerm.countdown}` : '';
+    const termPart = eph.nextTerm ? ` · 距${eph.nextTerm.name} ${eph.nextTerm.countdown.replace('d ', '天').replace('h', '小時')}` : '';
     lunarEl.textContent = `農曆 ${eph.lunarDisplay}${termPart}`;
   }
   if (deltaEl) {
-    deltaEl.textContent = `均時差校正 ΔT ${eph.deltaT}`;
+    deltaEl.textContent = formatHumanDelta(eph.deltaT);
   }
   const map = [
     ['ephYear', eph.pillars?.year],
@@ -448,7 +457,7 @@ async function init() {
     }
     state.selectedTopic = topic;
     const meta = TOPIC_PROMPTS[topic] || TOPIC_PROMPTS.overview;
-    document.getElementById('birthStepHeading').textContent = `校準坐標 · ${meta.title}`;
+    document.getElementById('birthStepHeading').textContent = `輸入出生時間 · ${meta.title}`;
     if (state.bazi && state.ziwei) {
       openReadingForTopic(topic);
     } else {
@@ -539,19 +548,17 @@ async function init() {
     citySel.addEventListener('change', () => {
       const c = state.cities[citySel.value];
       if (c) {
-        document.getElementById('cityCoordLabel').textContent = `${c.name} · 真太陽時經度`;
+        document.getElementById('cityCoordLabel').textContent = `${c.name} · 已自動校正當地太陽時`;
         document.getElementById('cityCoordValue').textContent = `${c.longitude}°E`;
       }
     });
 
     const modeBadge =
       st.verificationMode === 'full-multi-engine'
-        ? '5-ENGINE VERIFIED'
-        : st.verificationMode === 'dual-almanac-no-sxtwl'
-          ? 'DUAL-ALMANAC READY'
-          : 'LOCAL ENGINE READY';
+        ? '台灣曆法即時同步'
+        : '即時排盤就緒';
     document.getElementById('telemetryEngine').textContent = modeBadge;
-    document.getElementById('engineModeNote').textContent = modeBadge;
+    document.getElementById('engineModeNote').textContent = '免註冊 · 不留存個人生日';
     renderLiveEphemeris(st.liveEphemeris);
 
     if (!state.publicMode) {
@@ -578,7 +585,7 @@ async function init() {
 async function computeProfileAndShowReading() {
   const btn = document.getElementById('birthSubmitBtn');
   btn.disabled = true;
-  btn.textContent = '鎖定真太陽時與十二宮軌跡…';
+  btn.textContent = '正在精準排盤與解讀中…';
   pulseCosmos(1.8);
   try {
     const date = document.getElementById('birthDate').value;
@@ -612,7 +619,7 @@ async function computeProfileAndShowReading() {
     alert(`排盤失敗：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = '鎖定星軌並開盤';
+    btn.textContent = '立即排盤看解析';
   }
 }
 
@@ -625,7 +632,7 @@ async function openReadingForTopic(topic) {
 
   const meta = TOPIC_PROMPTS[topic] || TOPIC_PROMPTS.overview;
   document.getElementById('readingHeadline').textContent = `${state.bazi.dayMaster}日主 · ${meta.title}`;
-  document.getElementById('primaryReading').innerHTML = '<p class="quiet-note mono">DECODING CHART...</p>';
+  document.getElementById('primaryReading').innerHTML = '<p class="quiet-note">正在為你解讀命盤重點…</p>';
 
   try {
     const res = await api('/api/chat', {
@@ -663,10 +670,10 @@ function renderReadingShell() {
   `;
 
   const cols = [
-    ['YEAR', b.pillars.year, false],
-    ['MONTH', b.pillars.month, false],
-    ['DAY', b.pillars.day, true],
-    ['HOUR', b.pillars.hour, false],
+    ['年柱', b.pillars.year, false],
+    ['月柱', b.pillars.month, false],
+    ['日主', b.pillars.day, true],
+    ['時柱', b.pillars.hour, false],
   ];
   const strip = document.getElementById('pillarsStrip');
   strip.innerHTML = cols
@@ -751,7 +758,7 @@ async function askFollowup(question) {
 
   const botDiv = document.createElement('div');
   botDiv.className = 'turn-assistant reading-prose';
-  botDiv.innerHTML = '<p class="quiet-note mono">COMPUTING...</p>';
+  botDiv.innerHTML = '<p class="quiet-note">正在整理回答…</p>';
   thread.appendChild(botDiv);
   botDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
@@ -1066,7 +1073,7 @@ async function runAlmanacSearch() {
   const btn = document.getElementById('almSubmitBtn');
   const listEl = document.getElementById('almanacList');
   btn.disabled = true;
-  btn.textContent = '五引擎同步掃描中…';
+  btn.textContent = '正在比對傳統通書與假日…';
   pulseCosmos(1.2);
   try {
     const res = await api('/api/almanac/search', {
@@ -1158,7 +1165,7 @@ async function runAlmanacSearch() {
     listEl.innerHTML = `<div class="sheet">查詢失敗：${esc(err.message)}</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = '啟動多引擎比對';
+    btn.textContent = '幫我挑吉日';
   }
 }
 
@@ -1173,7 +1180,7 @@ async function toggleAlmanacHours(btn) {
   box.classList.remove('hidden');
   btn.textContent = '收合十二時辰';
   if (box.dataset.loaded) return;
-  box.innerHTML = '<p class="quiet-note mono">LOADING HOURS...</p>';
+  box.innerHTML = '<p class="quiet-note">載入當日吉時中…</p>';
   try {
     const natal = [...state.almYearSet, ...state.almDaySet].join(',');
     const res = await api(`/api/almanac/hours?date=${encodeURIComponent(date)}&event=${encodeURIComponent(state.almanacEvent)}&natal=${encodeURIComponent(natal)}`);
@@ -1302,7 +1309,7 @@ function initSynastryBindings() {
 async function runSynastry() {
   const btn = document.getElementById('synSubmitBtn');
   btn.disabled = true;
-  btn.textContent = '交叉演算雙方八字與紫微星軌…';
+  btn.textContent = '正在比對兩人八字與紫微命盤…';
   pulseCosmos(1.8);
   try {
     const res = await api('/api/synastry', {
@@ -1331,7 +1338,7 @@ async function runSynastry() {
     alert(`雙人合盤失敗：${err.message}`);
   } finally {
     btn.disabled = false;
-    btn.textContent = '啟動雙人八字＋紫微合盤';
+    btn.textContent = '立即測雙人契合度';
   }
 }
 
@@ -1349,7 +1356,7 @@ function renderSynastryResult(s) {
   card.innerHTML = `
     <div class="score-hero">
       <div>
-        <div class="mono" style="font-size:11px;color:var(--cyan);margin-bottom:4px;">SYNASTRY // ${esc(s.relationLabel)}</div>
+        <div style="font-size:12px;color:var(--cyan);margin-bottom:4px;">雙人合盤 · ${esc(s.relationLabel)}</div>
         <div style="font-size:19px;font-weight:600;color:#ffffff;">${esc(s.tier)}</div>
         <div class="quiet-note" style="margin-top:4px;">${esc(s.headline)}</div>
       </div>
@@ -1358,13 +1365,13 @@ function renderSynastryResult(s) {
 
     <div class="synastry-pair-row">
       <div class="synastry-mini-card">
-        <div class="mono" style="color:var(--cyan);font-size:11px;">PERSON A · ${esc(s.personA.label)}</div>
+        <div style="color:var(--cyan);font-size:11.5px;font-weight:600;">你 · ${esc(s.personA.label)}</div>
         <div style="font-size:16px;font-weight:600;color:#ffffff;margin:4px 0;">${esc(s.personA.dayMaster)}日主（屬${esc(s.personA.zodiac)}）</div>
         <div class="mono" style="color:var(--ink-soft);font-size:12px;">${esc(s.personA.pillars.year)} ${esc(s.personA.pillars.month)} ${esc(s.personA.pillars.day)} ${esc(s.personA.pillars.hour)}</div>
         <div style="color:var(--ink-soft);margin-top:4px;">命宮：${esc(s.personA.mingStars.join('、') || '空宮')} ｜ 夫妻：${esc(s.personA.spouseStars.join('、') || '空宮')}</div>
       </div>
       <div class="synastry-mini-card">
-        <div class="mono" style="color:var(--jade);font-size:11px;">PERSON B · ${esc(s.personB.label)}</div>
+        <div style="color:var(--jade);font-size:11.5px;font-weight:600;">對方 · ${esc(s.personB.label)}</div>
         <div style="font-size:16px;font-weight:600;color:#ffffff;margin:4px 0;">${esc(s.personB.dayMaster)}日主（屬${esc(s.personB.zodiac)}）</div>
         <div class="mono" style="color:var(--ink-soft);font-size:12px;">${esc(s.personB.pillars.year)} ${esc(s.personB.pillars.month)} ${esc(s.personB.pillars.day)} ${esc(s.personB.pillars.hour)}</div>
         <div style="color:var(--ink-soft);margin-top:4px;">命宮：${esc(s.personB.mingStars.join('、') || '空宮')} ｜ 夫妻：${esc(s.personB.spouseStars.join('、') || '空宮')}</div>

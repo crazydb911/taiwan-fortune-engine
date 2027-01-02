@@ -243,8 +243,8 @@ function buildLineReplyMessages(userText, liffUrl, { lineUserId = '' } = {}) {
 
   return [
     buildFlexCard({
-      title: '歲時星曆 · 台灣動態天文星曆儀',
-      subtitle: '五引擎精準排盤｜八字・紫微・雙人合盤・雙源黃曆',
+      title: '歲時星曆 · 台灣精準八字與紫微',
+      subtitle: '依台灣出生地校對命盤｜八字・紫微・雙人合盤・擇日',
       verdict: '點底部選單立即開始，或在聊天室直接輸入關鍵字互動：',
       rows: [
         ['即時起卦', '輸入「抽一卦」：免出生時辰 3 秒得六爻指引'],
