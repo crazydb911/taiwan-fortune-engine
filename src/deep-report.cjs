@@ -10,6 +10,68 @@ const { Semaphore } = require('./cache.cjs');
 const { interpretOffline, buildLlmSystemPrompt } = require('./interpreter.cjs');
 
 const PREMIUM_AI_GATE = new Semaphore(1, 6);
+const FOLLOWUP_AI_GATE = new Semaphore(2, 12);
+
+async function generateSmartFollowup({ question, bazi = null, ziwei = null, almanac = null }) {
+  const cfg = getPremiumLlmConfig();
+  if (!cfg.configured) return null;
+  const q = String(question || '').trim().slice(0, 300);
+  if (!q) return null;
+
+  const release = await FOLLOWUP_AI_GATE.acquire();
+  try {
+    const baseSystem = buildLlmSystemPrompt({ bazi, ziwei, almanac });
+    const systemPrompt = [
+      baseSystem,
+      '',
+      '【即時直球問答規則（務必嚴格遵守）】',
+      '1. 第一句就必須「直接正面回答使用者的具體問題」（例如有機會/偏保守/適不適合/該注意什麼），嚴禁一上來就背星曜名詞定義或貼制式標題！',
+      '2. 僅引用上方真實盤面中與問題最直接相關的 1–2 個依據（例如問出國/日本/外派→必看遷移宮與官祿宮及流年；問換工作→官祿宮與大運流年；問感情對象→夫妻宮、福德宮與生年四化；問投資財務→財帛宮與田宅宮），不可杜撰任何不存在的星曜或干支。',
+      '3. 全篇控制在 220–320 字繁體中文（台灣口語自然、講真話不討好），分成：直球結論（1–2 句）→ 盤面關鍵依據（2 點）→ 具體行動建議（1–2 句）。',
+    ].join('\n');
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 35000);
+    try {
+      const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: cfg.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: `使用者具體提問：「${q}」\n請直接回答這個問題本身，不要給通用模板。` },
+          ],
+          temperature: 0.68,
+          max_tokens: 700,
+          chat_template_kwargs: { enable_thinking: false },
+          stream: false,
+        }),
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      const msg = data.choices?.[0]?.message || {};
+      let content = String(msg.content || '').trim();
+      content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!content) return null;
+      return {
+        mode: 'smart-ai',
+        model: cfg.model,
+        reply: content,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  } finally {
+    release();
+  }
+}
 
 function getPremiumLlmConfig() {
   const baseUrl = String(process.env.TAIWAN_FORTUNE_PREMIUM_LLM_URL || '').trim().replace(/\/+$/, '');
@@ -147,4 +209,4 @@ async function generateDeepReport({ bazi = null, ziwei = null, synastry = null, 
   }
 }
 
-module.exports = { generateDeepReport, getPremiumLlmConfig, PREMIUM_AI_GATE };
+module.exports = { generateDeepReport, generateSmartFollowup, getPremiumLlmConfig, PREMIUM_AI_GATE, FOLLOWUP_AI_GATE };

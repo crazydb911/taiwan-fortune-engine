@@ -758,7 +758,7 @@ async function askFollowup(question) {
 
   const botDiv = document.createElement('div');
   botDiv.className = 'turn-assistant reading-prose';
-  botDiv.innerHTML = '<p class="quiet-note">正在整理回答…</p>';
+  botDiv.innerHTML = '<p class="quiet-note">正在結合你的命盤直球分析你的問題（約 3–6 秒）…</p>';
   thread.appendChild(botDiv);
   botDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
@@ -809,6 +809,7 @@ async function askFollowup(question) {
         method: 'POST',
         body: JSON.stringify({
           mode: 'offline',
+          smartFollowup: true,
           messages: state.chatHistory,
           context: { bazi: state.bazi, ziwei: state.ziwei, almanac: state.almanacReport },
         }),

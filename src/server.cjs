@@ -23,7 +23,7 @@ const { drawDailyLot } = require('./divination.cjs');
 const { handleLineWebhook, getLineConfig } = require('./line.cjs');
 const { calculateSynastry } = require('./synastry.cjs');
 const { validateAndConsumeCode, refundCodeUse, issueOrGetOrderCode, revokeOrderCode, issueShareUnlockCode } = require('./unlock.cjs');
-const { generateDeepReport, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
+const { generateDeepReport, generateSmartFollowup, getPremiumLlmConfig, PREMIUM_AI_GATE } = require('./deep-report.cjs');
 const { Semaphore } = require('./cache.cjs');
 
 const HEAVY_WORK_GATE = new Semaphore(2, 24);
@@ -235,7 +235,7 @@ async function handleListModels(req, res) {
 }
 
 async function handleChat(req, res) {
-  const body = await readJsonBody(req);
+  const body = req._preReadBody || (await readJsonBody(req));
   const mode = body.mode === 'llm' ? 'llm' : 'offline';
   const context = body.context || {};
   const messages = Array.isArray(body.messages) ? body.messages : [];
@@ -368,6 +368,32 @@ function getClientIp(req) {
   );
 }
 
+function createDailyQuotaTracker({ maxPerIp = 3, maxGlobal = 120 } = {}) {
+  let dayKey = '';
+  let globalCount = 0;
+  const ipCounts = new Map();
+
+  function ensureDay() {
+    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    if (today !== dayKey) {
+      dayKey = today;
+      globalCount = 0;
+      ipCounts.clear();
+    }
+  }
+
+  return function consume(ip) {
+    ensureDay();
+    const cur = ipCounts.get(ip) || 0;
+    if (cur >= maxPerIp || globalCount >= maxGlobal) {
+      return { allowed: false, remaining: 0 };
+    }
+    ipCounts.set(ip, cur + 1);
+    globalCount += 1;
+    return { allowed: true, remaining: maxPerIp - (cur + 1) };
+  };
+}
+
 function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
   const buckets = new Map();
   return function checkLimit(req) {
@@ -391,6 +417,10 @@ function createRateLimiter({ windowMs = 60000, maxHits = 60 } = {}) {
 function createAppServer({ publicMode = false } = {}) {
   const isPublic = Boolean(publicMode) || process.env.TAIWAN_FORTUNE_PUBLIC === '1';
   const checkApiLimit = createRateLimiter({ windowMs: 60000, maxHits: isPublic ? 50 : 300 });
+  const consumeSmartFollowup = createDailyQuotaTracker({
+    maxPerIp: Number(process.env.SMART_FOLLOWUP_PER_IP || 3),
+    maxGlobal: Number(process.env.SMART_FOLLOWUP_DAILY_CAP || 120),
+  });
 
   return http.createServer(async (req, res) => {
     try {
@@ -668,16 +698,46 @@ function createAppServer({ publicMode = false } = {}) {
       }
 
       if (req.method === 'POST' && pathname === '/api/chat') {
-        if (isPublic) {
-          const body = await readJsonBody(req);
-          if (body.mode === 'llm') {
-            sendJson(res, 403, { ok: false, error: '公開外網模式已停用伺服器端模型代理（防 SSRF 安全防護），請使用內建離線白話引擎' });
-            return;
+        const body = await readJsonBody(req);
+        if (isPublic && body.mode === 'llm') {
+          sendJson(res, 403, { ok: false, error: '公開外網模式已停用自訂模型端點代理（防 SSRF 安全防護）' });
+          return;
+        }
+        const context = body.context || {};
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const lastUserMsg =
+          [...messages].reverse().find((m) => m && m.role === 'user')?.content || String(body.question || '');
+
+        // Direct smart AI Q&A for specific user follow-up questions (server-controlled M5 Max endpoint, 3 free/IP/day)
+        if (body.smartFollowup && (context.bazi || context.ziwei) && getPremiumLlmConfig().configured) {
+          const quota = consumeSmartFollowup(getClientIp(req));
+          if (quota.allowed) {
+            const smart = await generateSmartFollowup({
+              question: lastUserMsg,
+              bazi: context.bazi || null,
+              ziwei: context.ziwei || null,
+              almanac: context.almanac || null,
+            });
+            if (smart) {
+              const fallbackHints = interpretOffline({
+                question: lastUserMsg,
+                bazi: context.bazi || null,
+                ziwei: context.ziwei || null,
+                almanac: context.almanac || null,
+              });
+              sendJson(res, 200, {
+                ok: true,
+                mode: 'smart-ai',
+                reply: `${smart.reply}\n\n---\n*本回覆依你的精準命盤針對提問即時解析（今日尚餘 ${quota.remaining} 次免費 AI 直球追問；如需 1,500 字五章完整逐季攻略可於下方免費分享解鎖）。*`,
+                remainingFreeAi: quota.remaining,
+                suggestions: fallbackHints.suggestions || [],
+              });
+              return;
+            }
           }
-          const context = body.context || {};
-          const messages = Array.isArray(body.messages) ? body.messages : [];
-          const lastUserMsg =
-            [...messages].reverse().find((m) => m && m.role === 'user')?.content || String(body.question || '');
+        }
+
+        if (isPublic || body.mode !== 'llm') {
           const out = interpretOffline({
             question: lastUserMsg,
             bazi: context.bazi || null,
@@ -687,6 +747,8 @@ function createAppServer({ publicMode = false } = {}) {
           sendJson(res, 200, { ok: true, ...out });
           return;
         }
+        // Local private mode custom LLM stream
+        req._preReadBody = body;
         await handleChat(req, res);
         return;
       }
